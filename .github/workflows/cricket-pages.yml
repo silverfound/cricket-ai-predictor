@@ -1,7 +1,5 @@
 name: Refresh cricket data and deploy Pages
 on:
-  schedule:
-    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
   pull_request:
     branches: [main]
