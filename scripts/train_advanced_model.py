@@ -439,6 +439,7 @@ def train_and_evaluate(matches, output_path, report_path):
     improved = bool(advanced_routes)
     report = {
         "scope": "International ODI, International T20, and Cricsheet-covered existing T20 leagues only",
+        "data_attribution": "Cricsheet (https://cricsheet.org/), data licensed under the Open Data Commons Attribution License 1.0 (ODC-BY 1.0).",
         "comparison": "Retrained current 11-feature CatBoost/LightGBM baseline vs advanced-feature CatBoost/LightGBM ensemble on identical chronological data splits.",
         "split": {
             "train_before": "2024-01-01",
