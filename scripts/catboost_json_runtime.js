@@ -50,18 +50,28 @@
     const bowling = String(state.bowling_team || '');
     const innings = String(Number(state.innings || 1));
     const checkpoint = String(Number(state.checkpoint || 0));
-    const exactKey = 'exact:' + key([fmt, gender, competition, venue, batting, bowling, innings, checkpoint]);
-    const crossCompetitionKey = 'cross_competition:' + key([fmt, gender, venue, batting, bowling, innings, checkpoint]);
     const scenarios = profiles?.venue_batting_bowling_scenarios || {};
-    const exact = scenarios[exactKey];
-    if (exact && Number(exact.sample_matches || 0) >= 3) {
-      return { ...exact, _profile_source: 'exact_competition_venue_batting_bowling' };
+    const candidates = [
+      ['exact:' + key([fmt, gender, competition, venue, batting, bowling, innings, checkpoint]), 'exact_competition_venue_batting_bowling'],
+      ['cross_competition:' + key([fmt, gender, venue, batting, bowling, innings, checkpoint]), 'venue_batting_bowling_across_competitions'],
+      ['venue_batting_team:' + key([fmt, gender, venue, batting, innings, checkpoint]), 'venue_and_batting_team'],
+      ['venue_bowling_team:' + key([fmt, gender, venue, bowling, innings, checkpoint]), 'venue_and_bowling_team'],
+      ['team_matchup:' + key([fmt, gender, batting, bowling, innings, checkpoint]), 'team_matchup_across_venues'],
+      ['batting_team:' + key([fmt, gender, batting, innings, checkpoint]), 'batting_team_across_venues'],
+      ['bowling_team:' + key([fmt, gender, bowling, innings, checkpoint]), 'bowling_team_across_venues'],
+      ['venue:' + key([fmt, gender, venue, innings, checkpoint]), 'venue_across_teams'],
+      ['competition:' + key([fmt, gender, competition, innings, checkpoint]), 'competition_baseline'],
+      ['format:' + key([fmt, gender, innings, checkpoint]), 'format_baseline']
+    ];
+    for (const [profileKey, source] of candidates) {
+      const profile = scenarios[profileKey];
+      if (!profile || Number(profile.sample_matches || 0) < 3) continue;
+      const hasMetric = Number(state.innings || 1) === 2
+        ? Number.isFinite(Number(profile.target_ratio_q50))
+        : Number.isFinite(Number(profile.score_q50));
+      if (hasMetric) return { ...profile, _profile_source: source };
     }
-    const crossCompetition = scenarios[crossCompetitionKey];
-    if (crossCompetition && Number(crossCompetition.sample_matches || 0) >= 3) {
-      return { ...crossCompetition, _profile_source: 'venue_batting_bowling_across_competitions' };
-    }
-    return { sample_matches: 0, _profile_source: 'model_only_sparse_scenario' };
+    return { sample_matches: 0, _profile_source: 'model_only_no_matching_history' };
   }
   function checkpointFeatureVector(bundle, state) {
     if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
