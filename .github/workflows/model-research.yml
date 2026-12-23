@@ -1,0 +1,56 @@
+name: Advanced model research
+
+on:
+  pull_request:
+    paths:
+      - "data/model_scope.json"
+      - "scripts/cricsheet_features.py"
+      - "scripts/download_cricsheet_training_data.py"
+      - "scripts/train_advanced_model.py"
+      - ".github/workflows/model-research.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  train-candidate:
+    name: Download scoped history and evaluate candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout research branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install model runtime
+        run: python -m pip install -r requirements.txt
+
+      - name: Download only in-scope Cricsheet history
+        run: |
+          python scripts/download_cricsheet_training_data.py \
+            --output /tmp/advanced_training_matches.json \
+            --report /tmp/advanced_training_coverage.json
+
+      - name: Train and chronologically compare candidate
+        run: |
+          python scripts/train_advanced_model.py \
+            --input /tmp/advanced_training_matches.json \
+            --output /tmp/advanced_model_candidate.joblib \
+            --report /tmp/advanced_model_report.json
+
+      - name: Upload research artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: advanced-model-research-${{ github.sha }}
+          path: |
+            /tmp/advanced_training_coverage.json
+            /tmp/advanced_model_report.json
+            /tmp/advanced_model_candidate.joblib
+          if-no-files-found: error
+          retention-days: 30
