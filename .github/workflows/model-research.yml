@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "17 4 1 * *"
-  pull_request:
-    branches: [main]
+  push:
+    branches: [feature/checkpoint-scenario-engine]
     paths:
       - "data/model_scope.json"
       - "scripts/download_cricsheet_training_data.py"
