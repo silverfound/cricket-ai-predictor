@@ -193,3 +193,27 @@ Do not force a single shared model across ODI International, T20 International, 
 The initial repository review found existing CatBoost and LightGBM prediction artifacts, Elo-related logic, a historical match archive, and a separate match-context sidecar. Some context values (such as weather) are not automatically model features merely because they exist in a sidecar. The exact feature schema, training provenance, historical delivery coverage, and supported competition labels must be re-verified from source before implementation.
 
 This blueprint is a scope and engineering contract. It does not assert that every candidate feature is currently available or already integrated.
+
+
+## 9. Verified baseline audit (2026-12-23)
+
+The existing main-branch GitHub Actions validation log confirms:
+- Current ensemble artifacts are CatBoost and LightGBM; each exposes 11 trained input features.
+- The 11 shared features are: match type, team1, team2, venue, toss decision, team1 Elo, team2 Elo, toss winner identity, team1 recent form, team2 recent form, and head-to-head team1 ratio.
+- The current inference code calculates two additional venue-form columns, but they are not in either trained model's 11-feature schema. The separate toss-statistics artifact is loaded but is not used as a model feature.
+- Weather, playing XI, pitch report, and availability are published in a separate context sidecar; the sidecar explicitly says model inputs are unchanged.
+- The 2024–2026 historical summary contains 7,233 rows: T20 5,212; ODM 744; MDM 651; ODI 508; Test 117; IT20 1. The current summary records expose date, teams, winner, gender, match type, venue, and city, but no competition ID, team type, innings, player, or delivery-level fields.
+- Consequently, this summary archive alone cannot safely distinguish International ODI from domestic List A/ODM, nor identify which T20 league/International T20 a historical row belongs to. It is not sufficient by itself to train the full requested feature set.
+- Existing Elo backtest currently includes Test and combines ODI with ODM after normalization. That evaluation is not the final accepted evaluation for this project's scope; new backtests must exclude Test and domestic ODI and must separate International T20 from existing T20 leagues.
+- Existing main-branch baseline CI and deployment passed before this branch. The current PR is documentation/diagnostics only and must not deploy or replace model artifacts.
+
+### Data gate before model training
+
+A read-only ball-by-ball source audit must establish:
+- exact competition/team-type fields and values;
+- coverage by International ODI, International T20, and each T20 league already present in the current app;
+- match, innings, delivery, player, venue, toss, and result field availability;
+- date range, missingness, duplicate match IDs, and source update cadence;
+- whether historical records can be joined to existing fixtures and teams without fuzzy identity guesses.
+
+If the source does not contain reliable competition/team-level metadata, ODI rows with ambiguous status must be excluded from International ODI training rather than guessed. T20 rows with ambiguous competition type must be held out until they can be classified. The production fixture list itself remains unchanged; only model eligibility/prediction is in scope.
