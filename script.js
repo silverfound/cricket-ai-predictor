@@ -2232,6 +2232,46 @@ function checkpointManualScope(match, matchType, competitionTitle, payload) {
     return { fmt, competition, gender, supported };
 }
 function checkpointManualStorageKey(matchId) { return 'checkpoint_manual_score_v1:' + String(matchId || 'unknown'); }
+async function updateFirstInningsForecast(context, battingTeam, tossWinner, tossDecision, panelId) {
+    const output = document.getElementById('first-innings-forecast-results');
+    if (!output) return;
+    const requestKey = [context.matchId, battingTeam, tossWinner, tossDecision].join('|');
+    if (output.dataset.requestKey === requestKey && output.dataset.loaded === 'true') return;
+    output.dataset.requestKey = requestKey;
+    output.dataset.loaded = 'false';
+    output.innerHTML = '<span style="color:#94a3b8;">Toss ke mutabiq pehli innings ka automatic forecast calculate ho raha hai…</span>';
+    try {
+        if (!window.__checkpointBrowserModelPromise) {
+            window.__checkpointBrowserModelPromise = fetch('data/checkpoint_scenario_browser.json', { cache: 'no-cache' })
+                .then(response => { if (!response.ok) throw new Error('Browser model file unavailable'); return response.json(); })
+                .then(model => { if (model.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser model version mismatch'); return model; });
+        }
+        const bundle = await window.__checkpointBrowserModelPromise;
+        if (!bundle.first_innings_projection) throw new Error('First-innings projection model is not published yet');
+        const checkpoints = context.fmt === 'ODI' ? [10,20,30,40,50] : [6,10,15,20];
+        const venue = String(context.match?.venue?.name || context.match?.venue || '').split(',')[0].trim();
+        const season = String(context.match?.season || (context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear()));
+        const bowlingTeam = battingTeam === context.team1 ? context.team2 : context.team1;
+        const canonical = value => typeof canonicalCricketTeamName === 'function' ? (canonicalCricketTeamName(value) || value) : value;
+        const first = canonical(battingTeam), second = canonical(bowlingTeam), toss = canonical(tossWinner);
+        const rows = checkpoints.map(checkpoint => {
+            const prediction = window.CatBoostJsonRuntime.predictFirstInningsScore(bundle, {
+                fmt: context.fmt, gender: context.gender, competition: context.competition, venue,
+                batting_team: first, bowling_team: second, season, toss_decision: tossDecision,
+                toss_winner: toss, innings: 1, checkpoint, runs: 0, wickets: 0, target: 0
+            });
+            return { checkpoint, runs: Math.round(prediction.predicted_runs) };
+        });
+        if (output.dataset.requestKey !== requestKey) return;
+        output.innerHTML = '<div style="display:grid;grid-template-columns:repeat(' + (context.fmt === 'ODI' ? '5' : '4') + ',minmax(0,1fr));gap:5px;">' +
+            rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + row.checkpoint + ' ov</small><br><b style="font-size:16px;color:#00ffcc;">' + row.runs + '</b><small style="display:block;color:#94a3b8;">runs</small></div>').join('') +
+            '</div><small style="display:block;margin-top:6px;color:#94a3b8;">' + escapeScenarioText(battingTeam) + ' ki expected cumulative score — toss, team strength, venue aur historical data par based. Manual score ki zaroorat nahi.</small>';
+        output.dataset.loaded = 'true';
+    } catch (error) {
+        console.error('First-innings automatic forecast unavailable', error);
+        if (output.dataset.requestKey === requestKey) output.innerHTML = '<span style="color:#fbbf24;">Automatic first-innings forecast model abhi load nahi hua. Deployment complete hone ke baad app dobara kholein.</span>';
+    }
+}
 function renderManualCheckpointPanel(match, team1, team2, matchType, competitionTitle, matchId) {
     const root = document.getElementById('checkpoint-scenario-area');
     if (!root) return;
@@ -2251,6 +2291,10 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     const safe1 = escapeScenarioText(team1), safe2 = escapeScenarioText(team2);
     root.insertAdjacentHTML('beforeend',
         '<div id="' + panelId + '" style="margin-top:12px;padding:10px;border:1px solid #0ea5e9;border-radius:8px;background:#101d2d;">' +
+        '<div style="margin-bottom:10px;padding:9px;border:1px solid #0ea5e9;border-radius:7px;background:#0b1423;">' +
+        '<b style="color:#7dd3fc;">Automatic First Innings Forecast</b>' +
+        '<p style="margin:4px 0 7px;color:#94a3b8;font-size:10px;">Toss select karte hi model bina manual score ke tamam checkpoints ka expected score dega.</p>' +
+        '<div id="first-innings-forecast-results" style="color:#94a3b8;font-size:11px;">Pehle toss winner aur decision select karein.</div></div>' +
         '<b style="color:#7dd3fc;">Manual Score — New AI Model</b>' +
         '<p style="margin:4px 0 9px;color:#94a3b8;font-size:10px;">API live score use nahi hota. Sirf aapka enter kiya hua completed-over score local device par save hoga.</p>' +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
@@ -2274,6 +2318,10 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         if (winner && decision) {
             const first = decision === 'bat' ? winner : (winner === team1 ? team2 : team1);
             battingEl.value = inningsEl.value === '1' ? first : (first === team1 ? team2 : team1);
+            updateFirstInningsForecast(context, first, winner, decision, panelId);
+        } else {
+            const forecast = document.getElementById('first-innings-forecast-results');
+            if (forecast) { forecast.dataset.requestKey = ''; forecast.dataset.loaded = 'false'; forecast.innerHTML = 'Pehle toss winner aur decision select karein.'; }
         }
     };
     inningsEl.onchange = updateOrder;
