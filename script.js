@@ -2325,11 +2325,6 @@ async function runManualCheckpointPrediction() {
     if (blocked || /dls|duckworth|super\s+over|revised\s+target|rain[- ]reduced|overs[- ]reduced|abandoned|no\s+result|cancelled|canceled/.test(statusText)) {
         result.innerHTML = '<span style="color:#fbbf24;">DLS, revised, shortened, abandoned ya super-over conditions ke liye naya model prediction nahi deta.</span>'; return;
     }
-    if (wickets >= 10) {
-        result.innerHTML = '<b style="color:#7dd3fc;">Innings complete</b><p>' +
-            escapeScenarioText(innings === 2 ? battingTeam + ' all out ho gayi; match result check karein.' : 'First innings all out hai. Target confirm karke second innings ka score enter karein.') +
-            '</p><small style="color:#94a3b8;">Completed innings par speculative probability nahi dikhayi jati.</small>'; return;
-    }
     const storageKey = checkpointManualStorageKey(context.matchId);
     const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
     const manual = { innings, batting_team: battingTeam, checkpoint, runs, wickets, target: innings === 2 ? target : null,
@@ -2338,6 +2333,11 @@ async function runManualCheckpointPrediction() {
     saved.records = saved.records.filter(x => !(x.innings === innings && x.checkpoint === checkpoint));
     saved.records.push(manual); saved.last = manual;
     localStorage.setItem(storageKey, JSON.stringify(saved));
+    if (wickets >= 10) {
+        result.innerHTML = '<b style="color:#7dd3fc;">Innings complete</b><p>' +
+            escapeScenarioText(innings === 2 ? battingTeam + ' all out ho gayi; match result check karein.' : 'First innings all out hai. Target confirm karke second innings ka score enter karein.') +
+            '</p><small style="color:#94a3b8;">Completed innings par speculative probability nahi dikhayi jati.</small>'; return;
+    }
     if (innings === 2 && (runs >= target || checkpoint >= totalOvers)) {
         result.innerHTML = '<b style="color:#7dd3fc;">Match result state</b><p>' +
             escapeScenarioText(runs >= target ? battingTeam + ' ne target chase kar liya.' : 'Chase ke tamam overs mukammal — actual result check karein.') +
@@ -2351,13 +2351,15 @@ async function runManualCheckpointPrediction() {
                 .then(model => { if (model.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser model version mismatch'); return model; });
         }
         const bundle = await window.__checkpointBrowserModelPromise;
-        const venue = String(context.match?.venue?.name || context.match?.venue || '');
-        const season = context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear();
+        const venue = String(context.match?.venue?.name || context.match?.venue || '').split(',')[0].trim();
+        const season = String(context.match?.season || (context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear()));
         const bowlingTeam = battingTeam === context.team1 ? context.team2 : context.team1;
+        const canonical = value => typeof canonicalCricketTeamName === 'function' ? (canonicalCricketTeamName(value) || value) : value;
+        const modelBattingTeam = canonical(battingTeam), modelBowlingTeam = canonical(bowlingTeam), modelTossWinner = canonical(tossWinner);
         const prediction = window.CatBoostJsonRuntime.predictCheckpoint(bundle, {
             fmt: context.fmt, gender: context.gender, competition: context.competition, venue,
-            batting_team: battingTeam, bowling_team: bowlingTeam, season, toss_decision: tossDecision,
-            toss_winner: tossWinner, innings, checkpoint, runs, wickets, target: innings === 2 ? target : 0
+            batting_team: modelBattingTeam, bowling_team: modelBowlingTeam, season, toss_decision: tossDecision,
+            toss_winner: modelTossWinner, innings, checkpoint, runs, wickets, target: innings === 2 ? target : 0
         });
         const history = prediction.history || {};
         const samples = [history.batting, history.bowling, history.venue].map(x => Number(x?.sample_matches || 0));
