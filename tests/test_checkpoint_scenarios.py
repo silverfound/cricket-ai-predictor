@@ -98,6 +98,20 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         bowling = _team_match_stats(match, "Bowlers")
         self.assertAlmostEqual(bowling["bowling_economy"], 50 / 6)
 
+    def test_time_windows_are_strictly_pre_match_and_separate(self):
+        from scripts.cricsheet_features import _time_window_features
+        rows = [
+            {"date": "2021-01-01", "win": 1, "run_rate": 7.0},
+            {"date": "2024-06-01", "win": 0, "run_rate": 5.0},
+            {"date": "2025-01-01", "win": 1, "run_rate": 9.0},
+        ]
+        features = _time_window_features("team", rows, "2025-06-01")
+        self.assertEqual(features["team_matches_12m"], 1)
+        self.assertEqual(features["team_matches_3y"], 2)
+        self.assertEqual(features["team_matches_5y"], 3)
+        self.assertEqual(features["team_win_12m"], 1.0)
+        self.assertAlmostEqual(features["team_run_rate_3y"], 7.0)
+
     def test_elo_probability_is_separate_and_directionally_correct(self):
         frame = pd.DataFrame([
             {"batting_elo": 1600, "bowling_elo": 1500},
