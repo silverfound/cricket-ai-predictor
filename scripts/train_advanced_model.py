@@ -233,10 +233,39 @@ def train_and_evaluate(matches, output_path, report_path):
 
     baseline_metrics = _metrics(labels[test_indices], baseline_test_calibrated)
     candidate_metrics = _metrics(labels[test_indices], candidate_test_calibrated)
+
+    test_metadata = frame.iloc[test_indices].reset_index(drop=True)
+    test_labels = labels[test_indices]
+
+    def segment_report(column, minimum_matches=50):
+        segments = {}
+        regressions = []
+        for value in sorted(test_metadata[column].fillna("__UNKNOWN__").astype(str).unique()):
+            mask = test_metadata[column].fillna("__UNKNOWN__").astype(str).eq(value).to_numpy()
+            if int(mask.sum()) < minimum_matches:
+                continue
+            baseline_segment = _metrics(test_labels[mask], baseline_test_calibrated[mask])
+            candidate_segment = _metrics(test_labels[mask], candidate_test_calibrated[mask])
+            segments[value] = {
+                "baseline": baseline_segment,
+                "candidate": candidate_segment,
+            }
+            if (
+                candidate_segment["log_loss"] > baseline_segment["log_loss"] + 0.02
+                or candidate_segment["brier_score"] > baseline_segment["brier_score"] + 0.01
+            ):
+                regressions.append(value)
+        return segments, regressions
+
+    format_metrics, format_regressions = segment_report("format", minimum_matches=50)
+    competition_metrics, competition_regressions = segment_report(
+        "competition", minimum_matches=100
+    )
     improved = (
         candidate_metrics["log_loss"] < baseline_metrics["log_loss"]
         and candidate_metrics["brier_score"] < baseline_metrics["brier_score"]
         and candidate_metrics["accuracy"] >= baseline_metrics["accuracy"] - 0.02
+        and not format_regressions
     )
     report = {
         "scope": "International ODI, International T20, and Cricsheet-covered existing T20 leagues only",
@@ -253,6 +282,11 @@ def train_and_evaluate(matches, output_path, report_path):
         },
         "baseline_calibrated": baseline_metrics,
         "candidate_calibrated": candidate_metrics,
+        "format_metrics": format_metrics,
+        "competition_metrics": competition_metrics,
+        "format_regressions": format_regressions,
+        "competition_regressions": competition_regressions,
+        "segment_minimum_matches": {"format": 50, "competition": 100},
         "candidate_improved": bool(improved),
         "baseline_feature_count": len(baseline_features),
         "candidate_feature_count": len(advanced_features),
@@ -284,6 +318,8 @@ def train_and_evaluate(matches, output_path, report_path):
     print("ADVANCED_MODEL_BASELINE=" + json.dumps(baseline_metrics, sort_keys=True))
     print("ADVANCED_MODEL_CANDIDATE=" + json.dumps(candidate_metrics, sort_keys=True))
     print("ADVANCED_MODEL_CANDIDATE_IMPROVED=" + str(bool(improved)).upper())
+    print("ADVANCED_MODEL_FORMAT_REGRESSIONS=" + json.dumps(format_regressions))
+    print("ADVANCED_MODEL_COMPETITION_REGRESSIONS=" + json.dumps(competition_regressions))
     print("ADVANCED_MODEL_BASELINE_FEATURE_COUNT=" + str(len(baseline_features)))
     print("ADVANCED_MODEL_FEATURE_COUNT=" + str(len(advanced_features)))
     print("ADVANCED_MODEL_REPORT=" + str(report_path))
