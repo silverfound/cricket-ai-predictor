@@ -14,6 +14,13 @@ import joblib
 import numpy as np
 import pandas as pd
 
+try:
+    from scripts.team_identity import canonical_team_name
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":
+        raise
+    from team_identity import canonical_team_name
+
 T20_CHECKPOINTS = (6, 10, 15, 20)
 ODI_CHECKPOINTS = (10, 20, 30, 40, 50)
 SUPPORTED_LEAGUES = {
@@ -106,7 +113,9 @@ def _fixture_scope(match):
             gender = "female"
         else:
             gender = "male"
-        if comp_key in SUPPORTED_LEAGUES:
+        league = next((name for name in SUPPORTED_LEAGUES if name in comp_key), None)
+        if league:
+            competition = next((name.title() if name != "sa20" else "SA20" for name in SUPPORTED_LEAGUES if name == league), competition)
             return "T20", competition, gender
         if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup")):
             return "T20", competition, gender
@@ -114,7 +123,8 @@ def _fixture_scope(match):
 
 
 def _team_name(value):
-    return re.sub(r"\\s+", " ", str(value or "").strip())
+    raw = re.sub(r"\\s+", " ", str(value or "").strip())
+    return canonical_team_name(raw) or raw
 
 
 def _probability(artifact, row):
@@ -337,7 +347,7 @@ def build_match_scenario_payload(match, artifact):
     bowling_first = teams[1] if batting_first.casefold() == teams[0].casefold() else teams[0]
     total_overs = 20 if fmt == "T20" else 50
     checkpoints = T20_CHECKPOINTS if fmt == "T20" else ODI_CHECKPOINTS
-    year = datetime.fromtimestamp(int(match.get("timestamp_start") or 0), timezone.utc).year if match.get("timestamp_start") else datetime.now(timezone.utc).year
+    year = match.get("season") or (datetime.fromtimestamp(int(match.get("timestamp_start") or 0), timezone.utc).year if match.get("timestamp_start") else datetime.now(timezone.utc).year)
     bands = artifact["inference_profiles"].get("scenario_bands", {})
     first_scenarios = []
     for checkpoint in checkpoints:
