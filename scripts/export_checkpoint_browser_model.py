@@ -37,12 +37,12 @@ def _row_dict(row):
     return values
 
 
-# First-innings projections are generated before any live score exists.
-# Exclude every in-progress score field; retain only fixture, toss, checkpoint,
-# Elo, historical team/opponent/venue and competition context.
+# Pre-innings score projections for BOTH innings. Exclude current score and
+# wicket fields; keep innings number and the second-innings target because the
+# chase target is known before the second innings begins.
 PROJECTION_NUMERIC = [name for name in NUMERIC if name not in {
-    "innings", "runs", "wickets", "run_rate", "overs_remaining",
-    "target", "runs_required", "required_rate",
+    "runs", "wickets", "run_rate", "overs_remaining",
+    "runs_required", "required_rate",
 }]
 
 
@@ -125,17 +125,19 @@ def export_browser_model(states_path, research_artifact_path, output_path):
     if max_raw_error > 1e-10:
         raise RuntimeError(f"Browser JSON parity failed: max raw probability error {max_raw_error}")
 
-    # Train a separate pre-innings model for cumulative first-innings runs
-    # at each approved checkpoint. No current score/wicket fields are inputs.
-    first_innings = pd.to_numeric(frame["innings"], errors="coerce").eq(1)
-    projection_train = train & first_innings
-    projection_calibration = calibration & first_innings
-    projection_test = test & first_innings
+    # Train one pre-innings cumulative-score model across both innings.
+    # For innings two, target is known at the start of the chase and is a valid
+    # context feature; current runs/wickets are deliberately excluded.
+    projection_train = train
+    projection_calibration = calibration
+    projection_test = test
     projection_counts = {"train_states": int(projection_train.sum()),
                          "calibration_states": int(projection_calibration.sum()),
-                         "test_states": int(projection_test.sum())}
-    if min(projection_counts.values()) < 500:
-        raise RuntimeError(f"Insufficient first-innings projection states: {projection_counts}")
+                         "test_states": int(projection_test.sum()),
+                         "first_innings_test_states": int((projection_test & pd.to_numeric(frame["innings"], errors="coerce").eq(1)).sum()),
+                         "second_innings_test_states": int((projection_test & pd.to_numeric(frame["innings"], errors="coerce").eq(2)).sum())}
+    if min(projection_counts["train_states"], projection_counts["calibration_states"], projection_counts["test_states"], projection_counts["first_innings_test_states"], projection_counts["second_innings_test_states"]) < 500:
+        raise RuntimeError(f"Insufficient first/second innings projection states: {projection_counts}")
     projection_vectorizer = DictVectorizer(sparse=True, sort=True)
     px_train = projection_vectorizer.fit_transform(
         [_projection_row_dict(row) for row in frame.loc[projection_train].to_dict("records")])
@@ -153,7 +155,7 @@ def export_browser_model(states_path, research_artifact_path, output_path):
     projection_mae = float(np.mean(np.abs(projection_y_test - projection_predictions)))
     projection_rmse = float(np.sqrt(np.mean((projection_y_test - projection_predictions) ** 2)))
     with tempfile.TemporaryDirectory() as directory:
-        projection_path = Path(directory) / "first_innings_projection.json"
+        projection_path = Path(directory) / "innings_score_projection.json"
         projection_model.save_model(str(projection_path), format="json")
         projection_json = json.loads(projection_path.read_text(encoding="utf-8"))
     projection_info = projection_json.get("features_info") or {}
@@ -189,7 +191,7 @@ def export_browser_model(states_path, research_artifact_path, output_path):
         "model_type": "checkpoint_scenario_browser_numeric_v1",
         "features": {"count": len(names), "categorical_indices": vocab, "numeric_indices": numeric_indices},
         "model": model_json,
-        "first_innings_projection": {
+        "innings_score_projection": {
             "features": {"count": len(projection_names),
                          "categorical_indices": projection_vocab,
                          "numeric_indices": projection_numeric_indices},
@@ -201,7 +203,7 @@ def export_browser_model(states_path, research_artifact_path, output_path):
                            "test_rmse_runs": projection_rmse,
                            "json_parity_max_abs_error": projection_parity_error,
                            "test_states": int(len(projection_y_test))},
-            "target_definition": "Cumulative first-innings runs at the selected checkpoint, predicted before the innings starts using fixture, toss, Elo and historical context only."
+            "target_definition": "Cumulative innings runs at the selected checkpoint, predicted before the innings starts using fixture, toss, Elo and historical context only; innings two also uses the known chase target."
         },
         "calibrator": calibration_data,
         "inference_profiles": research["inference_profiles"],
