@@ -12,12 +12,12 @@ from pathlib import Path
 
 try:
     from scripts.download_cricsheet_training_data import collect_matches, fetch_archive, load_scope
-    from scripts.cricsheet_features import extract_match_summary
+    from scripts.cricsheet_features import extract_match_summary, build_chronological_training_rows
 except ModuleNotFoundError as exc:
     if exc.name != "scripts":
         raise
     from download_cricsheet_training_data import collect_matches, fetch_archive, load_scope
-    from cricsheet_features import extract_match_summary
+    from cricsheet_features import extract_match_summary, build_chronological_training_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINTS = {"ODI": (10, 20, 30, 40, 50), "T20I": (6, 10, 15, 20), "T20_LEAGUE": (6, 10, 15, 20)}
@@ -79,6 +79,11 @@ def build_checkpoint_dataset(matches):
         *[(name, archive, name) for name, archive in scope["existing_t20_leagues"].items()],
     ]
     match_index = {(m["match_id"], m["date"], tuple(m["teams"]), m["format"], m["competition"]): m for m in matches}
+    # Reuse the existing chronological, same-day-safe team/venue history builder.
+    pre_match = {
+        row["match_id"]: row for row in build_chronological_training_rows(matches)
+        if row.get("match_id")
+    }
     states, coverage = [], defaultdict(lambda: {
         "matches": set(), "innings": 0, "deliveries": 0, "seasons": set(),
         "venues": set(), "opponents": set(), "checkpoint_states": 0,
@@ -153,6 +158,38 @@ def build_checkpoint_dataset(matches):
                 cov["opponents"].add(bowling)
                 cov["first_date"] = min(cov["first_date"], normalized["date"]) if cov["first_date"] else normalized["date"]
                 cov["last_date"] = max(cov["last_date"], normalized["date"]) if cov["last_date"] else normalized["date"]
+                context = pre_match.get(normalized["match_id"], {})
+                batting_side = "team1" if batting == context.get("team1") else "team2"
+                bowling_side = "team2" if batting_side == "team1" else "team1"
+                context_features = {
+                    "batting_elo": context.get(f"{batting_side}_elo"),
+                    "bowling_elo": context.get(f"{bowling_side}_elo"),
+                    "batting_recent_win_rate_5": context.get(f"{batting_side}_win_rate_5"),
+                    "batting_recent_win_rate_10": context.get(f"{batting_side}_win_rate_10"),
+                    "batting_recent_runs_10": context.get(f"{batting_side}_runs_10"),
+                    "batting_recent_wickets_lost_10": context.get(f"{batting_side}_wickets_lost_10"),
+                    "batting_recent_run_rate_10": context.get(f"{batting_side}_run_rate_10"),
+                    "batting_recent_powerplay_run_rate_10": context.get(f"{batting_side}_powerplay_run_rate_10"),
+                    "batting_recent_middle_run_rate_10": context.get(f"{batting_side}_middle_run_rate_10"),
+                    "batting_recent_death_run_rate_10": context.get(f"{batting_side}_death_run_rate_10"),
+                    "bowling_recent_economy_10": context.get(f"{bowling_side}_bowling_economy_10"),
+                    "bowling_recent_wickets_10": context.get(f"{bowling_side}_bowling_wickets_10"),
+                    "bowling_recent_dot_rate_10": context.get(f"{bowling_side}_bowling_dot_rate_10"),
+                    "bowling_recent_death_wickets_10": context.get(f"{bowling_side}_death_wickets_10"),
+                    "bowling_recent_death_run_rate_10": context.get(f"{bowling_side}_death_run_rate_10"),
+                    "batting_comp_recent_runs_10": context.get(f"{batting_side}_comp_runs_10"),
+                    "batting_comp_recent_run_rate_10": context.get(f"{batting_side}_comp_run_rate_10"),
+                    "bowling_comp_recent_economy_10": context.get(f"{bowling_side}_comp_bowling_economy_10"),
+                    "bowling_comp_recent_wickets_10": context.get(f"{bowling_side}_comp_bowling_wickets_10"),
+                    "venue_first_innings_runs_avg_10": context.get("venue_first_innings_runs_avg_10"),
+                    "venue_bat_first_win_rate_10": context.get("venue_bat_first_win_rate_10"),
+                    "matchup_win_rate_10": (
+                        context.get("h2h_team1_win_rate_10")
+                        if batting_side == "team1"
+                        else (1.0 - context["h2h_team1_win_rate_10"]
+                              if context.get("h2h_team1_win_rate_10") is not None else None)
+                    ),
+                }
                 for checkpoint in CHECKPOINTS[fmt]:
                     state = snapshots.get(checkpoint)
                     if not state:
@@ -178,6 +215,7 @@ def build_checkpoint_dataset(matches):
                         "final_innings_legal_balls": final_balls,
                         "batting_team_won": batting_won,
                         "first_innings_total": first_total,
+                        **context_features,
                     })
     coverage_rows = []
     for (fmt, competition, team), item in sorted(coverage.items()):
