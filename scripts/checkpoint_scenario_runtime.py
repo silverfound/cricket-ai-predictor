@@ -209,8 +209,23 @@ def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
     if "bowling_elo" not in bowling:
         row["bowling_elo"] = 1500.0
     probability = _probability(artifact, row)
+    batting_elo = float(row.get("batting_elo", 1500.0))
+    bowling_elo = float(row.get("bowling_elo", 1500.0))
+    elo_probability = 1.0 / (1.0 + 10.0 ** max(-8.0, min(8.0, (bowling_elo - batting_elo) / 400.0)))
+    validation = artifact.get("validation_summary") or {}
+    validation_key = f"{fmt}|{competition}|innings{int(innings)}|over{int(checkpoint)}"
+    validation_metrics = (validation.get("competition_checkpoint_segments") or {}).get(validation_key)
+    if validation_metrics is None:
+        validation_metrics = (validation.get("checkpoint_segments") or {}).get(
+            f"{fmt}|innings{int(innings)}|over{int(checkpoint)}"
+        )
     result = {
         "batting_team": batting_team, "bowling_team": bowling_team,
+        "batting_team_elo": round(batting_elo, 1),
+        "bowling_team_elo": round(bowling_elo, 1),
+        "elo_batting_probability": round(elo_probability * 100, 2),
+        "elo_bowling_probability": round((1 - elo_probability) * 100, 2),
+        "validation_metrics": validation_metrics,
         "batting_team_probability": round(probability * 100, 2),
         "bowling_team_probability": round((1 - probability) * 100, 2),
         "innings": int(innings), "checkpoint": int(checkpoint),
