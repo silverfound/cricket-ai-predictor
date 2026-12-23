@@ -56,7 +56,8 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(records[0]["overs"], 6.0)
         self.assertAlmostEqual(records[1]["overs"], 2.5)
 
-    def test_live_state_uses_second_innings_not_completed_first_innings(self):
+    def test_provider_scorecard_is_not_used_for_new_model_live_state(self):
+        artifact = self.artifact()
         match = {
             "format_str": "T20",
             "competition": {"title": "Indian Premier League"},
@@ -64,16 +65,17 @@ class CheckpointRuntimeTests(unittest.TestCase):
             "teama": {"name": "Mumbai Indians"},
             "teamb": {"name": "Chennai Super Kings"},
             "ai_prediction": {"actual_toss": {"winner": "Mumbai Indians", "decision": "bat"}},
+            "target": 181,
             "scorecard": {"innings": [
                 {"team": "Mumbai Indians", "runs": 180, "wickets": 5, "overs": "20.0"},
                 {"team": "Chennai Super Kings", "runs": 40, "wickets": 1, "overs": "6.0"},
             ]},
         }
-        payload = build_match_scenario_payload(match, self.artifact())
-        self.assertEqual(payload["live_checkpoint"]["innings"], 2)
-        self.assertEqual(payload["live_checkpoint"]["batting_team"], "Chennai Super Kings")
-        self.assertEqual(payload["live_checkpoint"]["runs"], 40)
-        self.assertEqual(payload["live_checkpoint"]["target"], 181)
+        payload = build_match_scenario_payload(match, artifact)
+        self.assertNotIn("live_checkpoint", payload)
+        self.assertIsNone(payload["target"])
+        self.assertEqual(payload["chase_scenarios"], [])
+        self.assertIn(payload["status"], {"ready", "no_checkpoint_data"})
 
     def test_t20_international_uses_trained_t20i_format_label(self):
         fmt, competition, gender = _fixture_scope({
