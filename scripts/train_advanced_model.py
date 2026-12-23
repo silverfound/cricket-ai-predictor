@@ -390,6 +390,7 @@ def train_and_evaluate(matches, output_path, report_path):
             },
             "baseline": odi_base_metrics,
             "candidate": odi_candidate_metrics,
+            "candidate_improved": is_segment_better({"baseline": odi_base_metrics, "candidate": odi_candidate_metrics}),
             "gender_metrics": odi_gender_metrics,
             "gender_routes": odi_gender_routes,
             "feature_count": len(odi_features),
@@ -436,7 +437,11 @@ def train_and_evaluate(matches, output_path, report_path):
             for competition, model_name in route.get("competition_overrides", {}).items()
             if model_name == "advanced_candidate"
         )
-    improved = bool(advanced_routes)
+    improved = (
+        candidate_metrics["log_loss"] < baseline_metrics["log_loss"]
+        and candidate_metrics["brier_score"] < baseline_metrics["brier_score"]
+        and candidate_metrics["accuracy"] >= baseline_metrics["accuracy"] - 0.02
+    )
     report = {
         "scope": "International ODI, International T20, and Cricsheet-covered existing T20 leagues only",
         "data_attribution": "Cricsheet (https://cricsheet.org/), data licensed under the Open Data Commons Attribution License 1.0 (ODC-BY 1.0).",
