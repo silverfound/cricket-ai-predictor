@@ -1,0 +1,214 @@
+"""Train and chronologically evaluate isolated checkpoint scenario models.
+
+No production model/artifact is read or modified. All checkpoints from one match
+remain in the same chronological partition because partitions are date-based.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+from catboost import CatBoostClassifier, CatBoostRegressor
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, mean_absolute_error
+
+CATEGORICAL = ["format", "gender", "competition", "venue", "batting_team", "bowling_team", "season", "toss_decision"]
+NUMERIC = [
+    "innings", "checkpoint", "runs", "wickets", "run_rate", "overs_remaining",
+    "target", "runs_required", "required_rate", "toss_winner_batting",
+]
+TARGETS = ["batting_team_won", "future_runs", "future_wickets"]
+
+
+def _prepare(frame):
+    result = frame[CATEGORICAL + NUMERIC].copy()
+    for col in CATEGORICAL:
+        result[col] = result[col].fillna("__UNKNOWN__").astype(str)
+    for col in NUMERIC:
+        result[col] = pd.to_numeric(result[col], errors="coerce").fillna(-1.0)
+    return result
+
+
+def _logit(p):
+    p = np.clip(np.asarray(p, dtype=float), 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p)).reshape(-1, 1)
+
+
+def _calibrate(cal_raw, labels):
+    if len(set(np.asarray(labels, dtype=int).tolist())) < 2:
+        return None
+    model = LogisticRegression(C=1e6, solver="lbfgs", random_state=42)
+    model.fit(_logit(cal_raw), labels)
+    return model
+
+
+def _apply_calibration(model, raw):
+    if model is None:
+        return np.asarray(raw, dtype=float)
+    return model.predict_proba(_logit(raw))[:, 1]
+
+
+def _metrics(y, p):
+    p = np.clip(np.asarray(p, dtype=float), 1e-6, 1 - 1e-6)
+    y = np.asarray(y, dtype=int)
+    return {
+        "states": int(len(y)),
+        "log_loss": float(log_loss(y, p, labels=[0, 1])),
+        "brier_score": float(brier_score_loss(y, p)),
+        "accuracy": float(accuracy_score(y, p >= 0.5)),
+    }
+
+
+def _fit_classifier(train_x, train_y, cat_features, seed=42):
+    model = CatBoostClassifier(
+        iterations=500, depth=7, learning_rate=0.035, loss_function="Logloss",
+        eval_metric="Logloss", l2_leaf_reg=6, random_seed=seed,
+        verbose=False, allow_writing_files=False, thread_count=-1,
+    )
+    model.fit(train_x, train_y, cat_features=cat_features)
+    return model
+
+
+def _fit_regressor(train_x, train_y, cat_features, seed=42):
+    model = CatBoostRegressor(
+        iterations=500, depth=7, learning_rate=0.035, loss_function="MAE",
+        eval_metric="MAE", l2_leaf_reg=6, random_seed=seed,
+        verbose=False, allow_writing_files=False, thread_count=-1,
+    )
+    model.fit(train_x, train_y, cat_features=cat_features)
+    return model
+
+
+def train_and_evaluate(states, model_path, report_path):
+    frame = pd.DataFrame(states)
+    if frame.empty:
+        raise RuntimeError("No checkpoint states were produced.")
+    frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
+    frame = frame.dropna(subset=["date", "match_id", "batting_team_won"]).copy()
+    frame["future_runs"] = (pd.to_numeric(frame["final_innings_runs"]) - pd.to_numeric(frame["runs"])).clip(lower=0)
+    frame["future_wickets"] = (
+        pd.to_numeric(frame["final_innings_wickets"]) - pd.to_numeric(frame["wickets"])
+    ).clip(lower=0, upper=10)
+    frame["batting_team_won"] = frame["batting_team_won"].astype(int)
+    train = frame["date"] < pd.Timestamp("2024-01-01")
+    calibration = (frame["date"] >= pd.Timestamp("2024-01-01")) & (frame["date"] < pd.Timestamp("2025-01-01"))
+    test = frame["date"] >= pd.Timestamp("2025-01-01")
+    counts = {"train_states": int(train.sum()), "calibration_states": int(calibration.sum()), "test_states": int(test.sum())}
+    if min(counts.values()) < 1000:
+        raise RuntimeError(f"Insufficient chronological checkpoint states: {counts}")
+    train_x, cal_x, test_x = (_prepare(frame.loc[mask]) for mask in (train, calibration, test))
+    cat_features = list(range(len(CATEGORICAL)))
+    labels = frame["batting_team_won"].to_numpy(dtype=int)
+    train_idx, cal_idx, test_idx = (np.flatnonzero(mask.to_numpy()) for mask in (train, calibration, test))
+
+    # Full-context model: team, opponent, venue, competition, season and toss.
+    full = _fit_classifier(train_x, labels[train_idx], cat_features)
+    full_cal_raw = full.predict_proba(cal_x)[:, 1]
+    full_test_raw = full.predict_proba(test_x)[:, 1]
+    calibrator = _calibrate(full_cal_raw, labels[cal_idx])
+    full_test = _apply_calibration(calibrator, full_test_raw)
+
+    # Context-light baseline uses only game state and format, for a fair comparator.
+    baseline_columns = ["format", "innings", "checkpoint", "runs", "wickets", "run_rate",
+                        "overs_remaining", "target", "runs_required", "required_rate"]
+    baseline_x = frame[baseline_columns].copy()
+    for col in ("format",):
+        baseline_x[col] = baseline_x[col].fillna("__UNKNOWN__").astype(str)
+    for col in baseline_columns:
+        if col != "format":
+            baseline_x[col] = pd.to_numeric(baseline_x[col], errors="coerce").fillna(-1.0)
+    baseline_cat = [0]
+    base_model = _fit_classifier(
+        baseline_x.loc[train].reset_index(drop=True), labels[train_idx], baseline_cat, seed=43
+    )
+    base_cal = base_model.predict_proba(baseline_x.loc[calibration])[:, 1]
+    base_test_raw = base_model.predict_proba(baseline_x.loc[test])[:, 1]
+    base_calibrator = _calibrate(base_cal, labels[cal_idx])
+    base_test = _apply_calibration(base_calibrator, base_test_raw)
+
+    # Conditional future trajectory heads predict remaining runs and wickets.
+    future_runs_model = _fit_regressor(train_x, frame.loc[train, "future_runs"].to_numpy(float), cat_features, seed=44)
+    future_wickets_model = _fit_regressor(train_x, frame.loc[train, "future_wickets"].to_numpy(float), cat_features, seed=45)
+    pred_runs = np.maximum(0, future_runs_model.predict(test_x))
+    pred_wickets = np.clip(future_wickets_model.predict(test_x), 0, 10)
+
+    test_frame = frame.loc[test].reset_index(drop=True)
+    y_test = labels[test_idx]
+    segment_report = {}
+    for (fmt, innings, checkpoint), group in test_frame.groupby(["format", "innings", "checkpoint"]):
+        mask = (
+            test_frame["format"].eq(fmt)
+            & test_frame["innings"].eq(innings)
+            & test_frame["checkpoint"].eq(checkpoint)
+        ).to_numpy()
+        if int(mask.sum()) < 30:
+            continue
+        segment_report[f"{fmt}|innings{innings}|over{checkpoint}"] = {
+            "baseline": _metrics(y_test[mask], base_test[mask]),
+            "team_context_model": _metrics(y_test[mask], full_test[mask]),
+            "future_runs_mae": float(mean_absolute_error(
+                test_frame.loc[mask, "future_runs"], pred_runs[mask]
+            )),
+            "future_wickets_mae": float(mean_absolute_error(
+                test_frame.loc[mask, "future_wickets"], pred_wickets[mask]
+            )),
+        }
+
+    artifacts = {
+        "model_type": "checkpoint_scenario_research_only",
+        "categorical_features": CATEGORICAL,
+        "numeric_features": NUMERIC,
+        "classifier": full,
+        "win_probability_calibrator": calibrator,
+        "future_runs_regressor": future_runs_model,
+        "future_wickets_regressor": future_wickets_model,
+        "baseline_classifier": base_model,
+        "baseline_calibrator": base_calibrator,
+        "target_definition": "batting_team_won; probability is batting-side win probability at the selected innings checkpoint",
+        "production_ready": False,
+    }
+    joblib.dump(artifacts, model_path)
+    report = {
+        "scope": "International ODI, International T20, and Cricsheet-covered existing T20 leagues only",
+        "chronological_split": {
+            "train_before": "2024-01-01", "calibration": "2024 calendar year",
+            "test_from": "2025-01-01", **counts,
+            "match_grouped_by_date": True,
+        },
+        "baseline_test": _metrics(y_test, base_test),
+        "team_context_test": _metrics(y_test, full_test),
+        "future_runs_mae": float(mean_absolute_error(test_frame["future_runs"], pred_runs)),
+        "future_wickets_mae": float(mean_absolute_error(test_frame["future_wickets"], pred_wickets)),
+        "checkpoint_segments": segment_report,
+        "calibration_available": calibrator is not None,
+        "production_ready": False,
+        "limitations": [
+            "No production integration; offline research artifact only.",
+            "Team/opponent/venue categories require sample-count backoff at inference.",
+            "This first pass predicts batting-side match win and remaining innings runs/wickets; it does not yet provide calibrated quantile distributions.",
+            "Rain/DLS, abandoned, super-over and incomplete matches require explicit abstention policy before any live use.",
+        ],
+    }
+    Path(report_path).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", default="/tmp/checkpoint_states.json")
+    parser.add_argument("--model", default="/tmp/checkpoint_scenario_candidate.joblib")
+    parser.add_argument("--report", default="/tmp/checkpoint_scenario_report.json")
+    args = parser.parse_args()
+    states = json.loads(Path(args.input).read_text(encoding="utf-8"))
+    report = train_and_evaluate(states, args.model, args.report)
+    print("CHECKPOINT_SCENARIO_REPORT=" + args.report)
+    print("CHECKPOINT_SCENARIO_BASELINE=" + json.dumps(report["baseline_test"], sort_keys=True))
+    print("CHECKPOINT_SCENARIO_CONTEXT=" + json.dumps(report["team_context_test"], sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
