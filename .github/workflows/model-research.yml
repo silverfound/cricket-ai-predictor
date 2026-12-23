@@ -42,13 +42,6 @@ jobs:
             --output /tmp/advanced_training_matches.json \
             --report /tmp/advanced_training_coverage.json
 
-      - name: Train and chronologically compare pre-match candidate
-        run: |
-          python scripts/train_advanced_model.py \
-            --input /tmp/advanced_training_matches.json \
-            --output /tmp/advanced_model_candidate.joblib \
-            --report /tmp/advanced_model_report.json
-
       - name: Build checkpoint states and team coverage matrix
         run: |
           python scripts/checkpoint_scenario_data.py \
@@ -77,8 +70,6 @@ jobs:
           name: advanced-model-research-${{ github.sha }}
           path: |
             /tmp/advanced_training_coverage.json
-            /tmp/advanced_model_report.json
-            /tmp/advanced_model_candidate.joblib
             /tmp/checkpoint_coverage.json
             /tmp/checkpoint_scenario_report.json
           if-no-files-found: error
