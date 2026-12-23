@@ -147,6 +147,40 @@ def _build_inference_profiles(frame):
         "bowling_recent_death_run_rate_10", "venue_first_innings_runs_avg_10",
         "venue_bat_first_win_rate_10",
     ]
+    scenario_bands = {}
+    band_frame = frame.copy()
+    band_frame["runs"] = pd.to_numeric(band_frame["runs"], errors="coerce")
+    band_frame["target"] = pd.to_numeric(band_frame["target"], errors="coerce")
+    band_groups = [
+        (["format", "gender", "competition", "innings", "checkpoint", "wickets"], "competition"),
+        (["format", "gender", "innings", "checkpoint", "wickets"], "format"),
+    ]
+    for columns, level in band_groups:
+        for key, group in band_frame.groupby(columns, dropna=False, sort=False):
+            key = key if isinstance(key, tuple) else (key,)
+            key_text = "|".join(str(value if pd.notna(value) else "__UNKNOWN__") for value in key)
+            if int(group["match_id"].nunique()) < 8:
+                continue
+            runs = group["runs"].dropna()
+            if runs.empty:
+                continue
+            record = {
+                "sample_matches": int(group["match_id"].nunique()),
+                "score_q20": float(runs.quantile(0.20)),
+                "score_q50": float(runs.quantile(0.50)),
+                "score_q80": float(runs.quantile(0.80)),
+            }
+            chase = group.loc[(group["innings"] == 2) & (group["target"] > 0)].copy()
+            if not chase.empty:
+                ratios = (chase["runs"] / chase["target"]).replace([np.inf, -np.inf], np.nan).dropna()
+                if not ratios.empty:
+                    record.update({
+                        "target_ratio_q20": float(ratios.quantile(0.20)),
+                        "target_ratio_q50": float(ratios.quantile(0.50)),
+                        "target_ratio_q80": float(ratios.quantile(0.80)),
+                    })
+            scenario_bands[f"{level}:{key_text}"] = record
+
     return {
         "batting": make_map(["format", "gender", "competition", "batting_team"], batting_fields),
         "bowling": make_map(["format", "gender", "competition", "bowling_team"], bowling_fields),
@@ -154,6 +188,7 @@ def _build_inference_profiles(frame):
         "matchup": make_map(["format", "gender", "competition", "batting_team", "bowling_team"], matchup_fields),
         "competition": make_map(["format", "gender", "competition"], competition_fields, mode="median"),
         "format": make_map(["format", "gender"], competition_fields, mode="median"),
+        "scenario_bands": scenario_bands,
         "profile_schema_version": 1,
         "profile_fields": numeric_profile_fields,
     }
