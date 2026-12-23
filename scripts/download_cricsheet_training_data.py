@@ -14,7 +14,12 @@ from zipfile import BadZipFile, ZipFile
 
 import requests
 
-from scripts.cricsheet_features import extract_match_summary
+try:
+    from scripts.cricsheet_features import extract_match_summary
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":
+        raise
+    from cricsheet_features import extract_match_summary
 
 
 ROOT = Path(__file__).resolve().parents[1]
