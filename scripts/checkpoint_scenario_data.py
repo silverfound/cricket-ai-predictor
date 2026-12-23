@@ -81,8 +81,9 @@ def build_checkpoint_dataset(matches):
     match_index = {(m["match_id"], m["date"], tuple(m["teams"]), m["format"], m["competition"]): m for m in matches}
     # Reuse the existing chronological, same-day-safe team/venue history builder.
     pre_match = {
-        row["match_id"]: row for row in build_chronological_training_rows(matches)
-        if row.get("match_id")
+        (row["match_id"], row["match_date"], tuple(sorted((row["team1"], row["team2"])))): row
+        for row in build_chronological_training_rows(matches)
+        if row.get("match_id") and row.get("match_date") and row.get("team1") and row.get("team2")
     }
     states, coverage = [], defaultdict(lambda: {
         "matches": set(), "innings": 0, "deliveries": 0, "seasons": set(),
@@ -158,7 +159,8 @@ def build_checkpoint_dataset(matches):
                 cov["opponents"].add(bowling)
                 cov["first_date"] = min(cov["first_date"], normalized["date"]) if cov["first_date"] else normalized["date"]
                 cov["last_date"] = max(cov["last_date"], normalized["date"]) if cov["last_date"] else normalized["date"]
-                context = pre_match.get(normalized["match_id"], {})
+                context_key = (normalized["match_id"], normalized["date"], tuple(sorted(teams)))
+                context = pre_match.get(context_key, {})
                 batting_side = "team1" if batting == context.get("team1") else "team2"
                 bowling_side = "team2" if batting_side == "team1" else "team1"
                 context_features = {
