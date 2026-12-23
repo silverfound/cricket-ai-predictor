@@ -47,6 +47,14 @@ jobs:
           python -m unittest discover -s tests -p 'test_checkpoint_scenarios.py' -v
           python -m unittest discover -s tests -p 'test_checkpoint_runtime.py' -v
 
+      - name: Restore reusable Cricsheet archive cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/cricsheet-cache
+          key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v1
+          restore-keys: |
+            cricsheet-${{ hashFiles('data/model_scope.json') }}-
+
       - name: Download only in-scope Cricsheet history
         run: |
           python scripts/download_cricsheet_training_data.py \
