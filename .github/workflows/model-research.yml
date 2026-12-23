@@ -1,6 +1,9 @@
 name: Advanced model research
 
 on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 1 * *"
   pull_request:
     paths:
       - "data/model_scope.json"
@@ -9,7 +12,9 @@ on:
       - "scripts/train_advanced_model.py"
       - "scripts/checkpoint_scenario_data.py"
       - "scripts/train_checkpoint_scenarios.py"
+      - "scripts/checkpoint_scenario_runtime.py"
       - "tests/test_checkpoint_scenarios.py"
+      - "tests/test_checkpoint_runtime.py"
       - ".github/workflows/model-research.yml"
 
 concurrency:
@@ -38,8 +43,10 @@ jobs:
       - name: Install model runtime
         run: python -m pip install -r requirements.txt
 
-      - name: Test checkpoint extraction and feature integrity
-        run: python -m unittest discover -s tests -p 'test_checkpoint_scenarios.py' -v
+      - name: Test checkpoint extraction, profiles, and runtime inference
+        run: |
+          python -m unittest discover -s tests -p 'test_checkpoint_scenarios.py' -v
+          python -m unittest discover -s tests -p 'test_checkpoint_runtime.py' -v
 
       - name: Download only in-scope Cricsheet history
         run: |
@@ -68,7 +75,15 @@ jobs:
             --model /tmp/checkpoint_scenario_candidate.joblib \
             --report /tmp/checkpoint_scenario_report.json
 
-      - name: Upload isolated research artifacts
+      - name: Publish separate checkpoint model for Pages inference
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint-scenario-runtime
+          path: /tmp/checkpoint_scenario_candidate.joblib
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload isolated research reports
         uses: actions/upload-artifact@v4
         with:
           name: advanced-model-research-${{ github.sha }}
@@ -78,6 +93,5 @@ jobs:
             /tmp/advanced_model_candidate.joblib
             /tmp/checkpoint_coverage.json
             /tmp/checkpoint_scenario_report.json
-            /tmp/checkpoint_scenario_candidate.joblib
           if-no-files-found: error
           retention-days: 30
