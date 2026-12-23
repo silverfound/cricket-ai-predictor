@@ -39,6 +39,15 @@ SUPPORTED_LEAGUE_LABELS = {
     "women's premier league": "Women's Premier League",
 }
 SUPPORTED_LEAGUES = set(SUPPORTED_LEAGUE_LABELS)
+SUPPORTED_LEAGUE_ALIASES = {
+    "bbl": "Big Bash League", "wbbl": "Women's Big Bash League",
+    "wbb": "Women's Big Bash League", "bpl": "Bangladesh Premier League",
+    "cpl": "Caribbean Premier League", "wcpl": "Women's Caribbean Premier League",
+    "ipl": "Indian Premier League", "ilt20": "International League T20",
+    "lpl": "Lanka Premier League", "mlc": "Major League Cricket",
+    "npl": "Nepal Premier League", "psl": "Pakistan Super League",
+    "wpl": "Women's Premier League",
+}
 PROFILE_NUMERIC = [
     "batting_elo", "bowling_elo", "batting_recent_win_rate_5",
     "batting_recent_win_rate_10", "batting_recent_runs_10",
@@ -123,8 +132,10 @@ def _fixture_scope(match):
         else:
             gender = "male"
         league = next((name for name in SUPPORTED_LEAGUES if name in comp_key), None)
-        if league:
-            competition = SUPPORTED_LEAGUE_LABELS[league]
+        alias = next((label for token, label in SUPPORTED_LEAGUE_ALIASES.items()
+                      if re.search(r"(?<![a-z0-9])" + re.escape(token) + r"(?![a-z0-9])", comp_key)), None)
+        if league or alias:
+            competition = SUPPORTED_LEAGUE_LABELS[league] if league else alias
             return "T20", competition, gender
         if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup")):
             return "T20", competition, gender
@@ -263,8 +274,11 @@ def _scorecard_records(match):
              match.get("current_score"), match.get("innings")]
     def visit(node, inherited_innings=None):
         if isinstance(node, list):
-            for item in node:
-                visit(item, inherited_innings)
+            for index, item in enumerate(node):
+                inferred = inherited_innings
+                if inferred is None and index < 2:
+                    inferred = index + 1
+                visit(item, inferred)
             return
         if not isinstance(node, dict):
             return
@@ -306,11 +320,16 @@ def _scorecard_records(match):
         for key, child in node.items():
             if isinstance(child, (dict, list)):
                 child_innings = innings_number
-                if key.casefold() in {"1st innings", "innings 1", "first innings"}:
+                lowered_key = str(key).casefold()
+                if lowered_key in {"1st innings", "innings 1", "first innings", "1st"}:
                     child_innings = 1
-                elif key.casefold() in {"2nd innings", "innings 2", "second innings"}:
+                elif lowered_key in {"2nd innings", "innings 2", "second innings", "2nd"}:
                     child_innings = 2
-                visit(child, child_innings)
+                if lowered_key == "innings" and isinstance(child, list):
+                    for index, item in enumerate(child):
+                        visit(item, index + 1 if index < 2 else None)
+                else:
+                    visit(child, child_innings)
     for root in roots:
         visit(root)
     # De-duplicate identical nested scorecard records.
