@@ -46,6 +46,11 @@ def _delivery_totals(innings, balls_per_over):
     return snapshots, score, min(MAX_WICKETS, wickets), legal_balls
 
 
+def _is_probability_checkpoint(is_chase, checkpoint, regulation_overs):
+    """Terminal chase checkpoints are resolved results, not future probabilities."""
+    return not (is_chase and int(checkpoint) == int(regulation_overs))
+
+
 def _is_standard_target(innings_raw, first_total, regulation_overs):
     """Accept an ordinary full-length chase target; reject revised/DLS targets."""
     if not innings_raw:
@@ -218,7 +223,7 @@ def build_checkpoint_dataset(matches):
                         continue
                     # Once the chase reaches its terminal checkpoint, the actual
                     # result is known; do not train a speculative win probability.
-                    if is_chase and checkpoint == regulation_overs:
+                    if not _is_probability_checkpoint(is_chase, checkpoint, regulation_overs):
                         continue
                     next_checkpoint = (
                         CHECKPOINTS[fmt][checkpoint_index + 1]
