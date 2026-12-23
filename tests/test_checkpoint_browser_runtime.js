@@ -19,5 +19,14 @@ assert.equal(built.numeric.required_rate, 0);
 const prediction = runtime.predictCheckpoint(bundle, state);
 assert.ok(prediction.batting_team_probability > 50);
 assert.ok(Math.abs(prediction.batting_team_probability + prediction.bowling_team_probability - 100) < 1e-9);
+const projectionBundle = {...bundle, first_innings_projection: {
+  features: { count: 2, categorical_indices: { format: { ODI: 0 } }, numeric_indices: { checkpoint: 1 } },
+  model: { features_info: { float_features: [{feature_index:0},{feature_index:1}] }, scale_and_bias: [1,[0]],
+    oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:1,border:20}], leaf_values: [150,180] }] }
+}};
+const firstInningsForecast = runtime.predictFirstInningsScore(projectionBundle, state);
+assert.equal(firstInningsForecast.predicted_runs, 180);
+assert.equal(firstInningsForecast.feature_vector[1], 30);
+assert.throws(() => runtime.predictFirstInningsScore(bundle, state), /not included/);
 assert.throws(() => runtime.predictCheckpoint({...bundle, model_type:'bad'}, state), /unsupported version/);
 console.log('Checkpoint browser feature and probability tests passed');
