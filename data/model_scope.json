@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "description": "Model-only scope. This file does not create or alter live fixtures, teams, leagues, or providers.",
+  "formats": {
+    "odi": {
+      "label": "International ODI",
+      "source_archive": "odis_json.zip",
+      "team_type": "international",
+      "match_type": "ODI"
+    },
+    "t20_international": {
+      "label": "International T20",
+      "source_archive": "t20s_json.zip",
+      "team_type": "international",
+      "match_type": "T20"
+    },
+    "t20_leagues": {
+      "label": "Existing T20 leagues only",
+      "team_type": "club"
+    }
+  },
+  "existing_t20_leagues": {
+    "Big Bash League": "bbl_json.zip",
+    "Women's Big Bash League": "wbb_json.zip",
+    "Bangladesh Premier League": "bpl_json.zip",
+    "Caribbean Premier League": "cpl_json.zip",
+    "Women's Caribbean Premier League": "wcl_json.zip",
+    "Indian Premier League": "ipl_json.zip",
+    "International League T20": "ilt_json.zip",
+    "Lanka Premier League": "lpl_json.zip",
+    "Major League Cricket": "mlc_json.zip",
+    "Nepal Premier League": "npl_json.zip",
+    "Pakistan Super League": "psl_json.zip",
+    "SA20": "sat_json.zip",
+    "Women's Premier League": "wpl_json.zip"
+  },
+  "observed_current_t20_competitions_without_verified_cricsheet_archive": [
+    "Oman D20 League",
+    "Super 90 League",
+    "D3 T20 Trophy",
+    "National T20 Silver League",
+    "BCB D3 Trophy T20"
+  ],
+  "explicitly_excluded": [
+    "Test",
+    "Domestic ODI / List A",
+    "T10",
+    "The Hundred",
+    "unknown or unverified competition types"
+  ]
+}
