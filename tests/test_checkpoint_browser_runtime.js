@@ -13,6 +13,16 @@ const bundle = {
       },
       'exact:ODI|male|International ODI|Ground|A|C|1|30': {
         sample_matches: 8, score_q20: 140, score_q50: 150, score_q80: 165
+      },
+      'team_matchup:ODI|male|A|D|1|30': {
+        sample_matches: 12, score_q20: 160, score_q50: 175, score_q80: 190
+      },
+      'bowling_team:ODI|male|D|1|30': {
+        sample_matches: 25, score_q20: 155, score_q50: 168, score_q80: 185
+      },
+      'exact:ODI|male|International ODI|Ground|B|A|2|30': {
+        sample_matches: 9, score_q20: 120, score_q50: 145, score_q80: 170,
+        target_ratio_q20: 0.72, target_ratio_q50: 0.86, target_ratio_q80: 0.98
       }
     }
   }
@@ -44,10 +54,22 @@ assert.equal(firstInningsForecast.feature_vector[1], 30);
 const otherOpponent = runtime.predictInningsScore(projectionBundle, {...state, bowling_team:'C'});
 assert.equal(otherOpponent.scenario_historical_median, 150);
 assert.ok(Math.abs(otherOpponent.predicted_runs - 171.42857142857144) < 1e-9);
-const secondInningsForecast = runtime.predictInningsScore(projectionBundle, {...state, innings: 2, target: 185});
+const secondInningsForecast = runtime.predictInningsScore(projectionBundle, {...state, innings: 2, target: 185, batting_team:'B', bowling_team:'A'});
 assert.equal(secondInningsForecast.innings, 2);
 assert.equal(secondInningsForecast.target, 185);
-assert.equal(secondInningsForecast.predicted_runs, 180);
+assert.equal(secondInningsForecast.scenario_source, 'exact_competition_venue_batting_bowling');
+assert.equal(secondInningsForecast.scenario_sample_matches, 9);
+assert.equal(secondInningsForecast.scenario_historical_median, 159.1);
+assert.ok(secondInningsForecast.predicted_runs > 0);
+const newGroundFallback = runtime.predictInningsScore(projectionBundle, {...state, venue:'New Ground', bowling_team:'D'});
+assert.equal(newGroundFallback.scenario_source, 'team_matchup_across_venues');
+assert.equal(newGroundFallback.scenario_sample_matches, 12);
+const debutTeamFallback = runtime.predictInningsScore(projectionBundle, {...state, venue:'New Ground', batting_team:'Debut Team', bowling_team:'D'});
+assert.equal(debutTeamFallback.scenario_source, 'bowling_team_across_venues');
+assert.equal(debutTeamFallback.scenario_sample_matches, 25);
+const noHistoryFallback = runtime.predictInningsScore(projectionBundle, {...state, venue:'Unknown Ground', batting_team:'New Team', bowling_team:'New Opponent'});
+assert.equal(noHistoryFallback.scenario_source, 'model_only_no_matching_history');
+assert.ok(Number.isFinite(noHistoryFallback.predicted_runs));
 assert.throws(() => runtime.predictInningsScore(projectionBundle, {...state, innings: 2, target: 0}), /target is required/);
 assert.throws(() => runtime.predictFirstInningsScore(bundle, state), /not included/);
 assert.throws(() => runtime.predictCheckpoint({...bundle, model_type:'bad'}, state), /unsupported version/);
