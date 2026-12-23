@@ -55,6 +55,16 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(records[0]["overs"], 6.0)
         self.assertAlmostEqual(records[1]["overs"], 2.5)
 
+    def test_t20_international_uses_trained_t20i_format_label(self):
+        fmt, competition, gender = _fixture_scope({
+            "format_str": "T20",
+            "competition": {"title": "International T20"},
+            "gender": "male",
+            "teama": {"name": "Team A"}, "teamb": {"name": "Team B"},
+        })
+        self.assertEqual(fmt, "T20I")
+        self.assertEqual(competition, "International T20")
+
     def test_dls_and_super_over_conditions_abstain(self):
         self.assertTrue(_unsupported_match_reason({"is_dls": True}))
         self.assertTrue(_unsupported_match_reason({"status_note": "Match decided by DLS"}))
