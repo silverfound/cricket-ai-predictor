@@ -76,6 +76,28 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(prepared.loc[0, "batting_team"], "Perth Scorchers")
         self.assertEqual(prepared.loc[0, "batting_recent_runs_10"], -1.0)
 
+    def test_hundred_uses_five_ball_sets_for_match_rates(self):
+        from scripts.cricsheet_features import _team_match_stats
+        match = {
+            "balls_per_over": 5,
+            "innings": [{
+                "batting_team": "Batters", "bowling_team": "Bowlers",
+                "runs": 50, "legal_balls": 30, "wickets": 2,
+                "bowler_runs_conceded": 50, "bowler_legal_balls": 30,
+                "bowler_wickets": 2, "bowler_dots": 10, "bowler_boundaries": 4,
+                "partnerships": [{"runs": 50, "legal_balls": 30}],
+                "extras_by_type": {"wides": 0, "noballs": 0, "byes": 0, "legbyes": 0, "penalty": 0},
+                "batters": {}, "bowlers": {},
+                "phases": {"powerplay": {"runs": 20, "legal_balls": 10, "wickets": 0},
+                           "middle": {"runs": 20, "legal_balls": 15, "wickets": 1},
+                           "death": {"runs": 10, "legal_balls": 5, "wickets": 1}}
+            }]
+        }
+        batting = _team_match_stats(match, "Batters")
+        self.assertAlmostEqual(batting["run_rate"], 50 / 6)
+        bowling = _team_match_stats(match, "Bowlers")
+        self.assertAlmostEqual(bowling["bowling_economy"], 50 / 6)
+
     def test_elo_probability_is_separate_and_directionally_correct(self):
         frame = pd.DataFrame([
             {"batting_elo": 1600, "bowling_elo": 1500},
