@@ -372,6 +372,25 @@ def _scorecard_records(match):
     return list(unique.values())
 
 
+def _unsupported_match_reason(match):
+    metadata = match.get("provider_metadata") or {}
+    flags = (
+        "is_dls", "dls", "revised_target", "target_revised",
+        "is_super_over", "super_over", "rain_affected",
+        "overs_reduced", "shortened_innings", "is_abandoned",
+    )
+    for key in flags:
+        value = match.get(key, metadata.get(key))
+        if value is True or value == 1 or str(value).strip().casefold() in {"true", "yes", "1"}:
+            return "DLS, revised, shortened, abandoned, or super-over match conditions are not validated."
+    status_text = " ".join(str(match.get(key) or "") for key in (
+        "status", "status_note", "status_str", "result", "result_text"
+    ))
+    if re.search(r"\b(dls|duckworth|super\s+over|revised\s+target|rain[- ]reduced|overs[- ]reduced|abandoned|no\s+result|cancelled|canceled)\b", status_text, re.I):
+        return "DLS, revised, shortened, abandoned, or super-over match conditions are not validated."
+    return ""
+
+
 def _actual_toss(match):
     pred = match.get("ai_prediction") or {}
     toss = pred.get("actual_toss") or match.get("toss") or {}
@@ -389,6 +408,9 @@ def _actual_toss(match):
 
 
 def build_match_scenario_payload(match, artifact):
+    unsupported = _unsupported_match_reason(match)
+    if unsupported:
+        return {"status": "unsupported_match_conditions", "message": unsupported}
     fmt, competition, gender = _fixture_scope(match)
     if not fmt or not competition:
         return {"status": "unsupported_competition", "message": "Is competition ke liye verified scenario-model coverage nahi hai."}
