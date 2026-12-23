@@ -92,12 +92,15 @@
     return { batting_team_probability: calibrated * 100, bowling_team_probability: (1 - calibrated) * 100,
       elo_batting_probability: elo * 100, batting_elo_points: battingElo, bowling_elo_points: bowlingElo, feature_vector: built.vector, history: built.history };
   }
-  function predictFirstInningsScore(bundle, state) {
+  function predictInningsScore(bundle, state) {
     if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
-    const projection = bundle.first_innings_projection;
-    if (!projection || !projection.model || !projection.features) throw new Error('First-innings projection model is not included in this browser bundle');
-    if (Number(state.innings || 1) !== 1) throw new Error('First-innings score projection only supports innings one');
-    const built = checkpointFeatureVector(bundle, { ...state, innings: 1, runs: 0, wickets: 0, target: 0 });
+    const projection = bundle.innings_score_projection;
+    if (!projection || !projection.model || !projection.features) throw new Error('Automatic innings score projection model is not included in this browser bundle');
+    const innings = Number(state.innings || 1);
+    if (![1, 2].includes(innings)) throw new Error('Innings score projection supports innings one or two');
+    const target = innings === 2 ? Number(state.target || 0) : 0;
+    if (innings === 2 && (!Number.isInteger(target) || target < 1)) throw new Error('A valid first-innings target is required for the second-innings forecast');
+    const built = checkpointFeatureVector(bundle, { ...state, innings, runs: 0, wickets: 0, target });
     const features = projection.features, vector = new Array(Number(features.count || 0)).fill(0);
     for (const [name, value] of Object.entries(built.categorical || {})) {
       const map = features.categorical_indices?.[name] || {}, index = map[value] ?? map.__UNKNOWN__;
@@ -107,9 +110,12 @@
       const value = built.numeric[name]; vector[index] = Number.isFinite(Number(value)) ? Number(value) : -1;
     }
     const predictedRuns = Math.max(0, predictRaw(projection.model, vector));
-    return { predicted_runs: predictedRuns, feature_vector: vector, history: built.history };
+    return { predicted_runs: predictedRuns, feature_vector: vector, history: built.history, innings, target };
   }
-  const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint, predictFirstInningsScore };
+  function predictFirstInningsScore(bundle, state) {
+    return predictInningsScore(bundle, { ...state, innings: 1, target: 0 });
+  }
+  const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint, predictFirstInningsScore, predictInningsScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CatBoostJsonRuntime = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
