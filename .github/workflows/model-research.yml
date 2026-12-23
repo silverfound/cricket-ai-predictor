@@ -9,6 +9,10 @@ on:
       - "scripts/train_advanced_model.py"
       - ".github/workflows/model-research.yml"
 
+concurrency:
+  group: advanced-model-research-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
