@@ -35,7 +35,7 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         ]}]}
         snapshots, _, _, balls = _raw_innings_snapshots(innings, "T20I", 6)
         self.assertEqual(balls, 6)
-        self.assertEqual(snapshots[1]["overs"], 1)
+        self.assertEqual(snapshots, {})  # one over is below the first T20 checkpoint
 
     def test_model_features_preserve_team_and_opponent_context(self):
         frame = pd.DataFrame([{
