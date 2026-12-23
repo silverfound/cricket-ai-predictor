@@ -93,6 +93,14 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertTrue(_unsupported_match_reason({"super_over": True}))
         self.assertEqual(_unsupported_match_reason({"status": "Live"}), "")
 
+    def test_verified_t20_league_uses_training_format_label(self):
+        fmt, competition, gender = _fixture_scope({
+            "format_str": "T20", "competition": {"title": "Indian Premier League"},
+            "teama": {"name": "Mumbai Indians"}, "teamb": {"name": "Chennai Super Kings"},
+        })
+        self.assertEqual(fmt, "T20_LEAGUE")
+        self.assertEqual(competition, "Indian Premier League")
+
     def test_competition_scope_excludes_unverified_t20(self):
         fmt, competition, gender = _fixture_scope({
             "format_str": "T20",
