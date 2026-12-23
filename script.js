@@ -1880,7 +1880,9 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
     };
 
     let html = title +
-        '<p style="margin:5px 0;color:#94a3b8;font-size:10px;">Separate from the existing Colab-trained model. Research candidate; probabilities are estimates.</p>';
+        '<p style="margin:5px 0;color:#94a3b8;font-size:10px;">Separate from the existing Colab-trained model. Probabilities are estimates.</p>' +
+        (payload.toss?.winner ? '<p style="margin:4px 0;color:#cbd5e1;font-size:10px;">Confirmed toss: ' +
+        escapeScenarioText(payload.toss.winner) + ' elected to ' + escapeScenarioText(payload.toss.decision === "bat" ? "bat" : "field") + '.</p>' : '');
     if (payload.live_checkpoint) {
         const live = payload.live_checkpoint;
         html += '<div style="margin-top:8px;padding:8px;border:1px solid #7c3aed;border-radius:6px;background:#21183a;">' +
@@ -1888,7 +1890,9 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             '<p style="margin:5px 0;">' + escapeScenarioText(live.batting_team) + ' ' +
             escapeScenarioText(live.runs) + '/' + escapeScenarioText(live.wickets) +
             ' after ' + escapeScenarioText(live.checkpoint) + ' overs' +
-            (live.target ? ' | Target ' + escapeScenarioText(live.target) : '') + '</p>' +
+            ' | CRR ' + escapeScenarioText(live.current_run_rate) +
+            ' | Overs left ' + escapeScenarioText(live.overs_remaining) +
+            (live.target ? ' | Target ' + escapeScenarioText(live.target) + ' | RRR ' + escapeScenarioText(live.required_rate) : '') + '</p>' +
             '<div style="display:flex;justify-content:space-between;gap:8px;">' +
             '<span style="color:#00ffcc;">' + escapeScenarioText(live.batting_team) + ': <b>' + escapeScenarioText(live.batting_team_probability) + '%</b></span>' +
             '<span style="color:#fb7185;">' + escapeScenarioText(live.bowling_team) + ': <b>' + escapeScenarioText(live.bowling_team_probability) + '%</b></span></div>' +
