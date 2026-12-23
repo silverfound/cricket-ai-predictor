@@ -1,0 +1,105 @@
+import unittest
+
+from scripts.checkpoint_scenario_runtime import (
+    CATEGORICAL, DYNAMIC_NUMERIC, PROFILE_NUMERIC,
+    _fixture_scope, _scorecard_records, _unsupported_match_reason,
+    build_match_scenario_payload, predict_checkpoint_state,
+)
+
+
+class DummyClassifier:
+    def predict_proba(self, frame):
+        return [[0.35, 0.65]]
+
+
+class CheckpointRuntimeTests(unittest.TestCase):
+    def artifact(self):
+        return {
+            "model_type": "checkpoint_scenario_research_only",
+            "categorical_features": CATEGORICAL,
+            "numeric_features": DYNAMIC_NUMERIC + PROFILE_NUMERIC,
+            "classifier": DummyClassifier(),
+            "win_probability_calibrator": None,
+            "inference_profiles": {
+                "batting": {}, "bowling": {}, "venue": {}, "matchup": {},
+                "competition": {}, "format": {}, "scenario_bands": {},
+            },
+        }
+
+    def test_only_fixed_checkpoint_overs_are_accepted(self):
+        artifact = self.artifact()
+        common = dict(
+            fmt="T20", gender="male", competition="Indian Premier League",
+            venue="Mumbai", batting_team="Mumbai Indians", bowling_team="Chennai Super Kings",
+            season=2026, toss_decision="bat", toss_winner="Mumbai Indians",
+            innings=1, runs=50, wickets=1,
+        )
+        self.assertIsNone(predict_checkpoint_state(artifact, checkpoint=7, **common))
+        prediction = predict_checkpoint_state(artifact, checkpoint=6, **common)
+        self.assertEqual(prediction["checkpoint"], 6)
+        self.assertAlmostEqual(
+            prediction["batting_team_probability"] + prediction["bowling_team_probability"],
+            100.0,
+        )
+
+    def test_scorecard_parser_keeps_completed_over_snapshot(self):
+        match = {
+            "scorecard": {
+                "innings": [
+                    {"innings": 1, "team": "Mumbai Indians", "runs": 50, "wickets": 1, "overs": "6.0"},
+                    {"innings": 2, "team": "Chennai Super Kings", "runs": 14, "wickets": 0, "overs": "2.3"},
+                ]
+            }
+        }
+        records = _scorecard_records(match)
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0]["overs"], 6.0)
+        self.assertAlmostEqual(records[1]["overs"], 2.5)
+
+    def test_live_state_uses_second_innings_not_completed_first_innings(self):
+        match = {
+            "format_str": "T20",
+            "competition": {"title": "Indian Premier League"},
+            "venue": {"name": "Mumbai"},
+            "teama": {"name": "Mumbai Indians"},
+            "teamb": {"name": "Chennai Super Kings"},
+            "ai_prediction": {"actual_toss": {"winner": "Mumbai Indians", "decision": "bat"}},
+            "scorecard": {"innings": [
+                {"team": "Mumbai Indians", "runs": 180, "wickets": 5, "overs": "20.0"},
+                {"team": "Chennai Super Kings", "runs": 40, "wickets": 1, "overs": "6.0"},
+            ]},
+        }
+        payload = build_match_scenario_payload(match, self.artifact())
+        self.assertEqual(payload["live_checkpoint"]["innings"], 2)
+        self.assertEqual(payload["live_checkpoint"]["batting_team"], "Chennai Super Kings")
+        self.assertEqual(payload["live_checkpoint"]["runs"], 40)
+        self.assertEqual(payload["live_checkpoint"]["target"], 181)
+
+    def test_t20_international_uses_trained_t20i_format_label(self):
+        fmt, competition, gender = _fixture_scope({
+            "format_str": "T20",
+            "competition": {"title": "International T20"},
+            "gender": "male",
+            "teama": {"name": "Team A"}, "teamb": {"name": "Team B"},
+        })
+        self.assertEqual(fmt, "T20I")
+        self.assertEqual(competition, "International T20")
+
+    def test_dls_and_super_over_conditions_abstain(self):
+        self.assertTrue(_unsupported_match_reason({"is_dls": True}))
+        self.assertTrue(_unsupported_match_reason({"status_note": "Match decided by DLS"}))
+        self.assertTrue(_unsupported_match_reason({"super_over": True}))
+        self.assertEqual(_unsupported_match_reason({"status": "Live"}), "")
+
+    def test_competition_scope_excludes_unverified_t20(self):
+        fmt, competition, gender = _fixture_scope({
+            "format_str": "T20",
+            "competition": {"title": "Oman D20 League"},
+            "teama": {"name": "Team A"}, "teamb": {"name": "Team B"},
+        })
+        self.assertIsNone(fmt)
+        self.assertEqual(competition, "Oman D20 League")
+
+
+if __name__ == "__main__":
+    unittest.main()

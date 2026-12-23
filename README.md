@@ -5,7 +5,7 @@ The production app keeps three distinct prediction features:
 - **Post-Toss AI prediction:** recalculated for the actual/selected toss winner and bat/field decision.
 - **Ilmi / Abjad prediction:** the separate Urdu-name, Abjad, captain, venue, Hijri-date and time compatibility calculation in the frontend.
 
-The in-play/live win-probability prediction experiment is not part of the product. Live match fixtures and scores remain in the feed; only the live win-probability model is excluded.
+The application now also includes a separate checkpoint-based AI scenario model for eligible live matches. It is an additional model alongside the existing user-trained Google Colab model; the original model, its files, weights, feature schema, and existing pre/post-toss predictions remain unchanged. The new model works only at fixed completed-over checkpoints (T20: 6/10/15/20; ODI: 10/20/30/40/50), not ball by ball. It precomputes first-innings score/wicket scenarios after a confirmed toss, target-conditioned chase scenarios once the first innings target is known, and a live probability only when the provider supplies a reliable exact-checkpoint scorecard snapshot. If the competition or scorecard is unsupported or incomplete, the new model abstains and the existing prediction remains visible.
 
 ## Refresh
 - Frontend/data hosting: GitHub Pages.
@@ -17,6 +17,9 @@ The in-play/live win-probability prediction experiment is not part of the produc
 - Head-to-head and recent venue-form statistics are computed locally from the existing 2024–2026 match history, so they do not consume provider quota. Important model boundary: the current trained CatBoost/LightGBM runtime consumes 11 features, including venue name, toss decision and toss-winner identity; it does not consume the separate toss-stats artifact or the calculated venue-form columns. Those extra statistics must not be described as influencing predictions until a model-schema change is separately trained and validated. Weather is a separate optional context source and is not fed into the trained predictor. The ground directory contains 238 records marked verified; weather is attached only when an exact, unambiguous venue/alias match resolves to one of those verified records.
 - CricketDatabase was evaluated as a possible toss/venue source. Its free key allows 50 calls/day but does not include the live-match endpoints; live data requires its Match Week plan. It is therefore not enabled as a free live-toss provider. See [official plan matrix](https://cricketdatabase.com/documentation/guides/plans) and [pricing](https://cricketdatabase.com/pricing).
 - Existing CatBoost/LightGBM ensemble and Elo fallback calculations are mirrored in the workflow generator. It precomputes a neutral pre-toss baseline and four post-toss scenarios for each fixture, which the existing modal UI reads from a JSON snapshot.
+- The separate checkpoint scenario candidate is trained by the dedicated model-research workflow and published as a versioned GitHub Actions artifact. The Pages snapshot job downloads that artifact and adds a distinct `checkpoint_ai_prediction` field to each eligible fixture; the browser displays it in a separate model panel. The legacy `ai_prediction` field and its model artifacts are not overwritten.
+- The checkpoint panel shows first-innings scenario tables after toss, target-conditioned chase tables after a target is available, exact-checkpoint live probabilities when scorecard data is reliable, separate Elo points/probability, and historical accuracy/log-loss/Brier metrics. Historical model-performance metrics are not match-specific win probabilities.
+- The runtime uses sample-counted team/opponent/venue profiles with competition/format fallback. It does not infer a score from a partial over: only exact completed-over snapshots are eligible. DLS/revised targets, incomplete/abandoned matches, and unsupported competitions remain unavailable rather than receiving fabricated probabilities.
 - Runs are serialized to avoid concurrent provider requests. A manual workflow dispatch uses the same fixture-provider fallback chain but skips optional CricketData enrichment.
 
 ## Configure Pages
@@ -47,3 +50,19 @@ The scheduled refresh creates `data/match_context.json` as a separate sidecar. I
 - **Playing XI:** only an explicit provider field such as `playingXI` / `playing_xi` is passed through. A generic `teamInfo` or squad list is never relabeled as a confirmed XI.
 - **Pitch report and player availability:** only explicit provider-supplied pitch/injury/availability fields are passed through. If the connected fixture providers do not supply them, the sidecar marks them unavailable. No scraping, guessing, or false confirmation is used.
 - **Important:** this is a data/context publication step, not a model upgrade. These fields must not influence prediction probabilities until there is verified coverage, historical training data, a new feature schema, chronological backtesting, calibration review, and a separate approved release.
+
+## Advanced model research (draft only)
+
+The isolated research pipeline is separate from production inference. Its scope is locked in `data/model_scope.json`:
+- International ODI only (no domestic ODI/List A).
+- International T20.
+- Only T20 leagues already recognized by the existing Cricket AI Pro code.
+- Test cricket, T10, The Hundred, new fixture feeds, and new competitions are excluded.
+
+The research feature pipeline derives chronological, as-of-match features from historical ball-by-ball data, including team Elo/form/H2H, venue and toss tendencies, innings-phase scoring and wickets, batting/bowling rates, player contribution summaries, partnerships, extras, chase/defend tendencies, and rest-day workload. Same-day match results are not allowed to leak into another same-day prediction.
+
+The research workflow compares a retrained 11-feature baseline with the advanced CatBoost/LightGBM candidate using an older training period, a separate calibration period, and a later untouched test period. Results are reported by format, gender, and T20 league. Only segments that pass the conservative out-of-sample checks can be recommended for the advanced candidate; unvalidated segments remain on the current production model.
+
+Historical ball-by-ball archives are sourced from **Cricsheet** (https://cricsheet.org/) under the **Open Data Commons Attribution License 1.0 (ODC-BY 1.0)**. Raw archives are downloaded only inside the research workflow; they are not added to the live fixture feed. Current competitions without verified Cricsheet historical coverage are explicitly listed in `data/model_scope.json` and remain on the current production model until a reliable historical source is available.
+
+**Release boundary:** this research workflow does not modify the live prediction path, production model artifacts, fixtures, teams, leagues, providers, website, or scheduler. A candidate is not promoted automatically.

@@ -32,6 +32,21 @@ MODELS=joblib.load("cricket_ensemble_modern.joblib")
 ELO=joblib.load("latest_elo_ratings.joblib")
 MAPPINGS=joblib.load("category_mappings.joblib")
 TOSS_STATS=joblib.load("toss_stats.joblib")
+
+# The checkpoint scenario model is a separate artifact and runtime. The
+# original Colab-trained ensemble above remains unchanged and is still used
+# only for its existing pre/post-toss predictions.
+try:
+    from scripts.checkpoint_scenario_runtime import load_checkpoint_model, build_match_scenario_payload
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":
+        raise
+    from checkpoint_scenario_runtime import load_checkpoint_model, build_match_scenario_payload
+CHECKPOINT_MODEL_PATH=os.environ.get("CHECKPOINT_MODEL_PATH", "").strip()
+CHECKPOINT_REPORT_PATH=os.environ.get("CHECKPOINT_REPORT_PATH", "").strip()
+CHECKPOINT_MODEL=load_checkpoint_model(CHECKPOINT_MODEL_PATH, CHECKPOINT_REPORT_PATH) if CHECKPOINT_MODEL_PATH else None
+if CHECKPOINT_MODEL_PATH and CHECKPOINT_MODEL is None:
+    raise SystemExit("Separate checkpoint scenario model could not be loaded.")
 HISTORY_PATH=Path("data/cricsheet_match_history_2024_2026.json")
 if not HISTORY_PATH.exists(): raise SystemExit(f"Required historical data file missing: {HISTORY_PATH}")
 HISTORY=json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
@@ -406,8 +421,28 @@ def main():
     if not items:
         raise SystemExit('All provider fixtures were excluded by training-eligibility filters; prior snapshot left untouched.')
     for item in items:
+        # Preserve the primary provider's league identity for the separate
+        # checkpoint model; the legacy prediction path does not consume it.
+        metadata = item.get("provider_metadata") or {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        for field in ("competition", "league", "tournament"):
+            value = item.get(field)
+            if isinstance(value, str) and value.strip():
+                item[field] = {"name": value.strip(), "title": value.strip()}
+        if not item.get("league"):
+            league = metadata.get("league")
+            if isinstance(league, dict):
+                league_name = league.get("name") or league.get("title") or league.get("shortName")
+                if league_name:
+                    item["league"] = {"name": str(league_name), "title": str(league_name)}
+            elif league:
+                item["league"] = {"name": str(league), "title": str(league)}
         pred=make_prediction(item)
         if pred: item['ai_prediction']=pred
+        if CHECKPOINT_MODEL is not None:
+            # Sidecar output only: do not overwrite or feed back into ai_prediction.
+            item['checkpoint_ai_prediction']=build_match_scenario_payload(item, CHECKPOINT_MODEL)
     filtered_out_count=provider_raw_count-len(items)
     response['items']=items
     response['provider_total_items']=provider_total_items
