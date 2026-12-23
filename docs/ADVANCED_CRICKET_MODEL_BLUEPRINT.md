@@ -262,6 +262,38 @@ At the innings break, once the actual first-innings total and target are known, 
 
 For example, a 180-run T20 target must have its own six-, ten-, and fifteen-over score/wicket scenario probabilities. Do not reuse generic chase percentages that ignore the actual target. The final 20-over / 50-over checkpoint resolves to the match result when the innings is complete; do not present a speculative future probability after the result is known.
 
+
+
+### Team-specific historical trajectory and matchup modelling (additional user requirement)
+
+A checkpoint prediction must not be a generic league-average lookup. The model must estimate what tends to happen **after a given innings state**, conditioned on the exact available context.
+
+For example, if Perth Scorchers are 50/1 after six overs against Melbourne Stars at a particular venue, the engine should use historical innings that are comparable in:
+- batting team identity and that team's historical batting/innings progression;
+- bowling/opposition team identity and its historical wicket-taking/run-concession profile;
+- the specific team-v-team matchup where enough evidence exists;
+- venue identity and venue scoring/wicket patterns;
+- format and exact competition/season context;
+- innings (first innings vs chase), target/required rate when chasing;
+- current score, wickets lost, overs completed, and resources remaining;
+- confirmed toss/innings order and other verified context.
+
+The engine should estimate a **conditional future trajectory** from each checkpoint: distributions for the next checkpoint's score/wickets and the final innings total (or chase outcome), as well as calibrated match-win probability. This directly answers questions such as whether a side with 50/1 after six overs historically tends to accelerate, maintain pace, or collapse by ten/fifteen/twenty overs against this opponent and at this venue. A low six-over score must not automatically imply a low final total; the model must learn recovery/acceleration patterns from historical comparable innings.
+
+#### Team profiles and sparse-data handling
+
+- Build separate historical profiles for every team/competition combination actually present in the supported historical dataset, with batting, bowling, innings progression, phase, venue, and opponent splits where sample sizes allow.
+- Keep men's/women's, international/league, and competition contexts distinct where the data supports reliable identification.
+- Use hierarchical shrinkage: team-v-team and team-at-venue estimates are used only when supported by sufficient historical samples; otherwise back off transparently to team-level, competition-level, format-level, and global priors in that order.
+- Record sample counts, date ranges, missingness, and confidence for every team/opponent/venue segment. Never fabricate a team's history or claim every matchup has a robust independent model when the sample is small.
+- Include opponent bowling strengths and batting-vs-bowling interactions, not only the batting team's own past scores.
+- Use recency weighting without discarding older evidence that remains relevant; validate the weighting chronologically.
+
+#### Coverage honesty
+
+"Every team" means every team identifiable in the existing supported competitions and historical archives, not every team in world cricket. Before training, produce a coverage matrix listing each existing supported team and its available seasons, innings, venues, opponents, and delivery/scorecard completeness. Teams or matchups with thin/missing history remain supported through transparent backoff/fallback, not made-up team-specific certainty. Existing competitions without verified historical ball-by-ball coverage remain limited and must retain the current production fallback until reliable historical coverage is established.
+
+
 ### Runtime behaviour and data requirement
 
 - Historical delivery-level archives may be used offline to train and validate the scenario distributions/models.
