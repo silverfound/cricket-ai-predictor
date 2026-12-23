@@ -451,6 +451,14 @@ def build_match_scenario_payload(match, artifact):
                 if prediction:
                     first_scenarios.append({"quantile": quantile, **prediction})
     records = _scorecard_records(match)
+    # When a provider omits the innings number, infer it only from the
+    # toss-confirmed batting order and an exact fixture team identity.
+    for record in records:
+        if record.get("innings") not in (1, 2):
+            if record["team"].casefold() == batting_first.casefold():
+                record["innings"] = 1
+            elif record["team"].casefold() == bowling_first.casefold():
+                record["innings"] = 2
     chase_scenarios = []
     first_innings_records = [x for x in records if x.get("innings") == 1]
     completed_first = max(first_innings_records, key=lambda x: x["overs"]) if first_innings_records else None
