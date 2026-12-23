@@ -2275,7 +2275,7 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
         output.innerHTML = '<b style="display:block;color:#7dd3fc;margin-bottom:5px;">1st innings — ' + escapeScenarioText(firstBattingTeam) + '</b>' + renderRows(firstRows) +
             '<b style="display:block;color:#7dd3fc;margin:10px 0 5px;">2nd innings — ' + escapeScenarioText(secondRaw) + '</b>' +
             (secondRows ? renderRows(secondRows) : '<small style="color:#fbbf24;">Pehli innings mukammal hone ke baad target enter karein; phir chase ke automatic score estimates aa jayenge.</small>') +
-            '<small style="display:block;margin-top:7px;color:#94a3b8;">Dono innings ke estimates ground + batting team + bowling opponent ke historical scenarios, tournament, toss aur Elo par based hain. Manual score entry alag rahegi.</small>';
+            '<small style="display:block;margin-top:7px;color:#94a3b8;">Dono innings ke estimates ground + batting team + bowling opponent ke historical scenarios, tournament, toss aur Elo par based hain. Live API scores model input nahi hain; manual score entry alag rahegi.</small>';
         output.dataset.loaded = 'true';
     } catch (error) {
         console.error('Automatic innings score forecast unavailable', error);
