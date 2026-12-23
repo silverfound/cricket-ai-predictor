@@ -466,104 +466,18 @@ def build_match_scenario_payload(match, artifact):
                 )
                 if prediction:
                     first_scenarios.append({"quantile": quantile, **prediction})
-    records = _scorecard_records(match)
-    # When a provider omits the innings number, infer it only from the
-    # toss-confirmed batting order and an exact fixture team identity.
-    for record in records:
-        if record.get("innings") not in (1, 2):
-            if record["team"].casefold() == batting_first.casefold():
-                record["innings"] = 1
-            elif record["team"].casefold() == bowling_first.casefold():
-                record["innings"] = 2
+    # The browser checkpoint model never consumes provider live scores, scorecards,
+    # innings totals, or provider targets. All in-play state is entered manually.
     chase_scenarios = []
-    first_innings_records = [x for x in records if x.get("innings") == 1]
-    completed_first = max(first_innings_records, key=lambda x: x["overs"]) if first_innings_records else None
-    target = int(match.get("target") or match.get("target_runs") or 0)
-    if not target and completed_first and (
-        completed_first["overs"] >= total_overs or completed_first["wickets"] >= 10
-    ):
-        target = int(completed_first["runs"]) + 1
-    if target > 0:
-        chasing_team = bowling_first
-        defending_team = batting_first
-        for checkpoint in checkpoints:
-            for wickets in range(0, 10):
-                band_key = "competition:" + _key(fmt, gender, competition, 2, checkpoint, wickets)
-                band = bands.get(band_key) or bands.get("format:" + _key(fmt, gender, 2, checkpoint, wickets))
-                if not band:
-                    continue
-                for quantile in ("q20", "q50", "q80"):
-                    ratio = band.get("target_ratio_" + quantile)
-                    if ratio is None:
-                        continue
-                    score = max(0, min(target - 1, int(round(target * float(ratio)))))
-                    prediction = predict_checkpoint_state(
-                        artifact, fmt=fmt, gender=gender, competition=competition,
-                        venue=venue, batting_team=chasing_team, bowling_team=defending_team,
-                        season=year, toss_decision=toss_decision, toss_winner=toss_winner,
-                        innings=2, checkpoint=checkpoint, runs=score, wickets=wickets,
-                        target=target,
-                    )
-                    if prediction:
-                        chase_scenarios.append({"quantile": quantile, **prediction})
-    current_innings_value = (
-        match.get("current_innings")
-        or match.get("innings_number")
-        or match.get("inning_number")
-    )
-    current_innings = None
-    if current_innings_value is not None:
-        match_innings = re.search(r"(1|2)", str(current_innings_value))
-        if match_innings:
-            current_innings = int(match_innings.group(1))
-    if current_innings not in (1, 2):
-        status_text = " ".join(str(match.get(key) or "") for key in ("status", "status_note", "status_str")).casefold()
-        if "2nd innings" in status_text or "second innings" in status_text:
-            current_innings = 2
-        elif "1st innings" in status_text or "first innings" in status_text:
-            current_innings = 1
-        else:
-            current_innings = 2 if any(x.get("innings") == 2 for x in records) else 1
-
+    target = None
     live_state = None
-    for row in records:
-        if row.get("innings") != current_innings:
-            continue
-        overs = row["overs"]
-        if abs(overs - round(overs)) > 1e-9:
-            continue
-        checkpoint = int(round(overs))
-        if checkpoint not in checkpoints:
-            continue
-        batting_team = row["team"]
-        bowling_team = teams[1] if batting_team.casefold() == teams[0].casefold() else teams[0]
-        if bowling_team.casefold() == batting_team.casefold():
-            continue
-        target = 0
-        if row["innings"] == 2:
-            first = [x for x in records if x.get("innings") == 1]
-            if completed_first and (
-                completed_first["overs"] >= total_overs or completed_first["wickets"] >= 10
-            ):
-                target = int(completed_first["runs"]) + 1
-            target = int(match.get("target") or match.get("target_runs") or target or 0)
-        live_state = predict_checkpoint_state(
-            artifact, fmt=fmt, gender=gender, competition=competition,
-            venue=venue, batting_team=batting_team, bowling_team=bowling_team,
-            season=year, toss_decision=toss_decision, toss_winner=toss_winner,
-            innings=row["innings"], checkpoint=checkpoint, runs=row["runs"],
-            wickets=row["wickets"], target=target,
-        )
-        if live_state:
-            break
     return {
-        "status": "ready" if first_scenarios or live_state else "no_checkpoint_data",
+        "status": "ready" if first_scenarios else "no_checkpoint_data",
         "model": "checkpoint-scenario-v1",
         "format": fmt, "competition": competition,
         "toss": {"winner": toss_winner, "decision": toss_decision},
         "first_innings_scenarios": first_scenarios,
         "chase_scenarios": chase_scenarios,
         "target": target or None,
-        "live_checkpoint": live_state,
-        "note": "Naya model purane Colab model se alag hai. Live scorecard sirf verified completed-over checkpoint par use hota hai.",
+        "note": "Naya model purane Colab model se alag hai. In-play score aur target sirf manual user input se liye jate hain; provider live scorecards ignore hote hain.",
     }
