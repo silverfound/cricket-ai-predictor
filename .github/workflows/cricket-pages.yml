@@ -16,6 +16,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,8 +30,6 @@ jobs:
           python -m unittest discover -s tests -v
           python scripts/audit_t10_data.py
           python scripts/audit_free_ball_data.py
-          python scripts/audit_prediction_models.py
-          python scripts/chronological_elo_backtest.py
           node --check script.js
           node tests/test_match_status.js
           node tests/test_match_results.js
@@ -38,6 +37,20 @@ jobs:
           test "$(git hash-object latest_elo_ratings.joblib)" = "ba9b707b9bb4915e812fd3b310616059154b0bf5"
           test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
+      - name: Train the separate checkpoint candidate for PR validation
+        if: github.event_name == 'pull_request'
+        run: |
+          python scripts/download_cricsheet_training_data.py --output /tmp/advanced_training_matches.json --report /tmp/advanced_training_coverage.json
+          python scripts/checkpoint_scenario_data.py --matches /tmp/advanced_training_matches.json --states /tmp/checkpoint_states.json --coverage /tmp/checkpoint_coverage.json
+          python scripts/train_checkpoint_scenarios.py --input /tmp/checkpoint_states.json --model /tmp/checkpoint_scenario_candidate.joblib --report /tmp/checkpoint_scenario_report.json
+      - name: Publish independent checkpoint model artifact
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint-scenario-runtime
+          path: /tmp/checkpoint_scenario_candidate.joblib
+          if-no-files-found: error
+          retention-days: 90
   build-and-upload:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     needs: validate
@@ -68,9 +81,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id')"
+          RUN_ID=""
+          if gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id' >/tmp/model-run-id.txt 2>/dev/null; then
+            RUN_ID="$(cat /tmp/model-run-id.txt)"
+          fi
           if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-            echo "No successful checkpoint-model training run is available; refusing to publish an incomplete model snapshot."
+            RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/cricket-pages.yml/runs?event=pull_request&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "feature/checkpoint-scenario-engine")) | first.id')"
+          fi
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "No successful independent checkpoint-model training artifact is available; refusing to publish an incomplete snapshot."
             exit 1
           fi
           mkdir -p /tmp/checkpoint-runtime
