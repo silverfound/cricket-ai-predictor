@@ -2260,18 +2260,18 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
         const base = { fmt: context.fmt, gender: context.gender, competition: context.competition, venue, season, toss_decision: tossDecision, toss_winner: toss };
         const firstRows = checkpoints.map(checkpoint => {
             const p = window.CatBoostJsonRuntime.predictInningsScore(bundle, { ...base, batting_team: first, bowling_team: second, innings: 1, checkpoint, runs: 0, wickets: 0, target: 0 });
-            return { checkpoint, runs: Math.round(p.predicted_runs) };
+            return { checkpoint, runs: Math.round(p.predicted_runs), scenarioSamples: p.scenario_sample_matches || 0, scenarioSource: p.scenario_source || 'model_only_sparse_scenario' };
         });
         let secondRows = null;
         if (Number.isInteger(chaseTarget) && chaseTarget > 0) {
             secondRows = checkpoints.map(checkpoint => {
                 const p = window.CatBoostJsonRuntime.predictInningsScore(bundle, { ...base, batting_team: second, bowling_team: first, innings: 2, checkpoint, runs: 0, wickets: 0, target: chaseTarget });
-                return { checkpoint, runs: Math.min(chaseTarget, Math.round(p.predicted_runs)) };
+                return { checkpoint, runs: Math.min(chaseTarget, Math.round(p.predicted_runs)), scenarioSamples: p.scenario_sample_matches || 0, scenarioSource: p.scenario_source || 'model_only_sparse_scenario' };
             });
         }
         if (output.dataset.requestKey !== requestKey) return;
         const renderRows = rows => '<div style="display:grid;grid-template-columns:repeat(' + (context.fmt === 'ODI' ? '5' : '4') + ',minmax(0,1fr));gap:5px;">' +
-            rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + row.checkpoint + ' ov</small><br><b style="font-size:16px;color:#00ffcc;">' + row.runs + '</b><small style="display:block;color:#94a3b8;">runs</small></div>').join('') + '</div>';
+            rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + row.checkpoint + ' ov</small><br><b style="font-size:16px;color:#00ffcc;">' + row.runs + '</b><small style="display:block;color:#94a3b8;">runs</small><small style="display:block;color:#94a3b8;">hist. ' + row.scenarioSamples + '</small></div>').join('') + '</div>';
         output.innerHTML = '<b style="display:block;color:#7dd3fc;margin-bottom:5px;">1st innings — ' + escapeScenarioText(firstBattingTeam) + '</b>' + renderRows(firstRows) +
             '<b style="display:block;color:#7dd3fc;margin:10px 0 5px;">2nd innings — ' + escapeScenarioText(secondRaw) + '</b>' +
             (secondRows ? renderRows(secondRows) : '<small style="color:#fbbf24;">Pehli innings mukammal hone ke baad target enter karein; phir chase ke automatic score estimates aa jayenge.</small>') +
