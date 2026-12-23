@@ -2,7 +2,7 @@ import unittest
 
 from scripts.checkpoint_scenario_runtime import (
     CATEGORICAL, DYNAMIC_NUMERIC, PROFILE_NUMERIC,
-    _fixture_scope, _scorecard_records, predict_checkpoint_state,
+    _fixture_scope, _scorecard_records, _unsupported_match_reason, predict_checkpoint_state,
 )
 
 
@@ -54,6 +54,12 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(len(records), 2)
         self.assertEqual(records[0]["overs"], 6.0)
         self.assertAlmostEqual(records[1]["overs"], 2.5)
+
+    def test_dls_and_super_over_conditions_abstain(self):
+        self.assertTrue(_unsupported_match_reason({"is_dls": True}))
+        self.assertTrue(_unsupported_match_reason({"status_note": "Match decided by DLS"}))
+        self.assertTrue(_unsupported_match_reason({"super_over": True}))
+        self.assertEqual(_unsupported_match_reason({"status": "Live"}), "")
 
     def test_competition_scope_excludes_unverified_t20(self):
         fmt, competition, gender = _fixture_scope({
