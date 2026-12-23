@@ -14,6 +14,14 @@
       "team_type": "international",
       "match_type": "T20"
     },
+    "the_hundred": {
+      "label": "The Hundred (100-ball)",
+      "source_archive": "hnd_json.zip",
+      "team_type": "club",
+      "match_type": "T20",
+      "balls_per_over": 5,
+      "regulation_sets": 20
+    },
     "t20_leagues": {
       "label": "Existing T20 leagues only",
       "team_type": "club"
@@ -45,7 +53,6 @@
     "Test",
     "Domestic ODI / List A",
     "T10",
-    "The Hundred",
     "unknown or unverified competition types"
   ]
 }
