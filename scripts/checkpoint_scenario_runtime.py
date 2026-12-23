@@ -72,7 +72,7 @@ CATEGORICAL = [
 ]
 
 
-def load_checkpoint_model(path):
+def load_checkpoint_model(path, report_path=None):
     if not path or not Path(path).is_file():
         return None
     artifact = joblib.load(path)
@@ -81,6 +81,16 @@ def load_checkpoint_model(path):
         raise ValueError("Checkpoint artifact has an unexpected model type")
     if any(key not in artifact for key in required):
         raise ValueError("Checkpoint artifact is missing runtime inference metadata")
+    if report_path and Path(report_path).is_file():
+        report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+        artifact["validation_summary"] = {
+            "test_states": int((report.get("chronological_split") or {}).get("test_states", 0)),
+            "overall": report.get("team_context_test") or {},
+            "state_only_baseline": report.get("state_only_baseline_test") or {},
+            "elo_implied": report.get("elo_rating_test") or {},
+            "checkpoint_segments": report.get("checkpoint_segments") or {},
+            "competition_checkpoint_segments": report.get("competition_checkpoint_segments") or {},
+        }
     return artifact
 
 
