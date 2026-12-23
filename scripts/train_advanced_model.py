@@ -266,6 +266,7 @@ def train_and_evaluate(matches, output_path, report_path):
         and candidate_metrics["brier_score"] < baseline_metrics["brier_score"]
         and candidate_metrics["accuracy"] >= baseline_metrics["accuracy"] - 0.02
         and not format_regressions
+        and not competition_regressions
     )
     report = {
         "scope": "International ODI, International T20, and Cricsheet-covered existing T20 leagues only",
