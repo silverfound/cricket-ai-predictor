@@ -34,11 +34,11 @@
   function key(parts) { return parts.map(v => v == null || v === '' ? '__UNKNOWN__' : String(v)).join('|'); }
   function chooseProfile(profiles, group, exactKey, compKey, formatKey) {
     const exact = profiles?.[group]?.[exactKey];
-    if (exact && Number(exact.sample_matches || 0) >= 8) return exact;
+    if (exact && Number(exact.sample_matches || 0) >= 8) return { ...exact, _profile_source: 'team/opponent/venue' };
     const comp = profiles?.competition?.[compKey];
-    if (comp && Number(comp.sample_matches || 0) >= 8) return comp;
+    if (comp && Number(comp.sample_matches || 0) >= 8) return { ...comp, _profile_source: 'competition' };
     const format = profiles?.format?.[formatKey];
-    if (format && Number(format.sample_matches || 0) >= 8) return format;
+    if (format && Number(format.sample_matches || 0) >= 8) return { ...format, _profile_source: 'format' };
     return {};
   }
   function checkpointFeatureVector(bundle, state) {
@@ -52,7 +52,10 @@
     const bowling = chooseProfile(profiles, 'bowling', key([...base, bowlingTeam]), compKey, formatKey);
     const venueProfile = chooseProfile(profiles, 'venue', key([...base, venue]), compKey, formatKey);
     const matchup = chooseProfile(profiles, 'matchup', key([...base, battingTeam, bowlingTeam]), compKey, formatKey);
-    const fallback = profiles.competition?.[compKey] || profiles.format?.[formatKey] || {};
+    const compFallback = profiles.competition?.[compKey];
+    const formatFallback = profiles.format?.[formatKey];
+    const fallback = compFallback && Number(compFallback.sample_matches || 0) >= 8 ? compFallback :
+      (formatFallback && Number(formatFallback.sample_matches || 0) >= 8 ? formatFallback : {});
     const checkpoint = Number(state.checkpoint), innings = Number(state.innings);
     const runs = Number(state.runs), wickets = Number(state.wickets);
     const oversRemaining = Math.max(0, (fmt === 'ODI' ? 50 : 20) - checkpoint);

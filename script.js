@@ -2308,12 +2308,23 @@ async function runManualCheckpointPrediction() {
     const totalOvers = context.fmt === 'ODI' ? 50 : 20;
     const valid = context.fmt === 'ODI' ? [10,20,30,40,50] : [6,10,15,20];
     if (!tossWinner || !['bat','field'].includes(tossDecision)) { result.innerHTML = '<span style="color:#fbbf24;">Pehle actual toss winner aur decision select karein.</span>'; return; }
-    if (!valid.includes(checkpoint) || !Number.isInteger(runs) || runs < 0 || !Number.isInteger(wickets) || wickets < 0 || wickets > 10 || (innings === 2 && (!Number.isInteger(target) || target < 1))) {
+    const runInput = document.getElementById('manual-cp-runs').value.trim();
+    if (!runInput || !valid.includes(checkpoint) || !Number.isInteger(runs) || runs < 0 || !Number.isInteger(wickets) || wickets < 0 || wickets > 10 || (innings === 2 && (!Number.isInteger(target) || target < 1))) {
         result.innerHTML = '<span style="color:#fbbf24;">Completed overs, runs, wickets aur chase target sahi enter karein.</span>'; return;
     }
     const firstBatting = tossDecision === 'bat' ? tossWinner : (tossWinner === context.team1 ? context.team2 : context.team1);
     const expected = innings === 1 ? firstBatting : (firstBatting === context.team1 ? context.team2 : context.team1);
     if (battingTeam !== expected) { result.innerHTML = '<span style="color:#fbbf24;">Batting team toss aur innings order ke mutabiq select karein.</span>'; return; }
+    const providerMeta = context.match?.provider_metadata || {};
+    const blockedFlags = ['is_dls','dls','revised_target','target_revised','is_super_over','super_over','rain_affected','overs_reduced','shortened_innings','is_abandoned'];
+    const blocked = blockedFlags.some(key => {
+        const value = context.match?.[key] ?? providerMeta[key];
+        return value === true || value === 1 || ['true','yes','1'].includes(String(value || '').toLowerCase());
+    });
+    const statusText = [context.match?.status,context.match?.status_note,context.match?.status_str,context.match?.result_text].join(' ').toLowerCase();
+    if (blocked || /dls|duckworth|super\\s+over|revised\\s+target|rain[- ]reduced|overs[- ]reduced|abandoned|no\\s+result|cancelled|canceled/.test(statusText)) {
+        result.innerHTML = '<span style="color:#fbbf24;">DLS, revised, shortened, abandoned ya super-over conditions ke liye naya model prediction nahi deta.</span>'; return;
+    }
     const storageKey = checkpointManualStorageKey(context.matchId);
     const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
     const manual = { innings, batting_team: battingTeam, checkpoint, runs, wickets, target: innings === 2 ? target : null,
@@ -2345,7 +2356,8 @@ async function runManualCheckpointPrediction() {
         });
         const history = prediction.history || {};
         const samples = [history.batting, history.bowling, history.venue].map(x => Number(x?.sample_matches || 0));
-        const confidence = samples.some(x => x < 8) ? 'Limited' : (samples.every(x => x >= 30) ? 'Strong' : 'Moderate');
+        const exactProfiles = [history.batting, history.bowling, history.venue].every(x => x?._profile_source === 'team/opponent/venue');
+        const confidence = samples.some(x => x < 8) ? 'Limited' : (exactProfiles && samples.every(x => x >= 30) ? 'Strong' : 'Moderate');
         const requiredRate = innings === 2 && checkpoint < totalOvers ? ((target - runs) / (totalOvers - checkpoint)).toFixed(2) : null;
         result.innerHTML = '<div style="border:1px solid #334155;border-radius:7px;padding:9px;background:#0b1423;">' +
             '<b style="color:#7dd3fc;">New AI Model — Manual checkpoint</b>' +
