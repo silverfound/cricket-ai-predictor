@@ -27,6 +27,7 @@ jobs:
         run: |
           python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/enrich_match_context.py scripts/checkpoint_scenario_runtime.py scripts/train_checkpoint_scenarios.py scripts/cricsheet_features.py scripts/download_cricsheet_training_data.py scripts/train_advanced_model.py
           python -m unittest discover -s tests -v
+          python -m unittest discover -s tests -p 'test_catboost_json_runtime.py' -v
           python scripts/audit_t10_data.py
           python scripts/audit_free_ball_data.py
           node --check script.js
