@@ -32,6 +32,20 @@ MODELS=joblib.load("cricket_ensemble_modern.joblib")
 ELO=joblib.load("latest_elo_ratings.joblib")
 MAPPINGS=joblib.load("category_mappings.joblib")
 TOSS_STATS=joblib.load("toss_stats.joblib")
+
+# The checkpoint scenario model is a separate artifact and runtime. The
+# original Colab-trained ensemble above remains unchanged and is still used
+# only for its existing pre/post-toss predictions.
+try:
+    from scripts.checkpoint_scenario_runtime import load_checkpoint_model, build_match_scenario_payload
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":
+        raise
+    from checkpoint_scenario_runtime import load_checkpoint_model, build_match_scenario_payload
+CHECKPOINT_MODEL_PATH=os.environ.get("CHECKPOINT_MODEL_PATH", "").strip()
+CHECKPOINT_MODEL=load_checkpoint_model(CHECKPOINT_MODEL_PATH) if CHECKPOINT_MODEL_PATH else None
+if CHECKPOINT_MODEL_PATH and CHECKPOINT_MODEL is None:
+    raise SystemExit("Separate checkpoint scenario model could not be loaded.")
 HISTORY_PATH=Path("data/cricsheet_match_history_2024_2026.json")
 if not HISTORY_PATH.exists(): raise SystemExit(f"Required historical data file missing: {HISTORY_PATH}")
 HISTORY=json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
@@ -408,6 +422,9 @@ def main():
     for item in items:
         pred=make_prediction(item)
         if pred: item['ai_prediction']=pred
+        if CHECKPOINT_MODEL is not None:
+            # Sidecar output only: do not overwrite or feed back into ai_prediction.
+            item['checkpoint_ai_prediction']=build_match_scenario_payload(item, CHECKPOINT_MODEL)
     filtered_out_count=provider_raw_count-len(items)
     response['items']=items
     response['provider_total_items']=provider_total_items
