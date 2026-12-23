@@ -2221,7 +2221,7 @@ function checkpointManualScope(match, matchType, competitionTitle, payload) {
         competition = league[0].replace(/\b\w/g, c => c.toUpperCase());
         if (league[0] === 'sa20') competition = 'SA20';
         if (league[0] === 'international league t20') competition = 'International League T20';
-        fmt = 'T20';
+        fmt = 'T20_LEAGUE';
     } else if (fmt === 'ODI' && /international|world cup|icc|asia cup|championship/.test(rawCompetition)) {
         competition = 'International ODI';
     } else if (fmt === 'T20' && /international|world cup|icc|asia cup/.test(rawCompetition)) {
