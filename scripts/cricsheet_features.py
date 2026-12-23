@@ -176,7 +176,8 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
         return None
 
     event = info.get("event") or {}
-    competition = str(source_competition or event.get("name") or "").strip()
+    event_name = str(event.get("name") or "").strip()
+    competition = str(source_competition or event_name).strip()
     if raw_format == "ODI" and team_type == "international":
         model_format = "ODI"
     elif raw_format in {"T20", "IT20"} and team_type == "international":
@@ -211,6 +212,11 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
         innings.append(summary)
     if not innings:
         return None
+
+    if model_format == "ODI":
+        competition = "International ODI"
+    elif model_format == "T20I":
+        competition = "International T20"
 
     toss = info.get("toss") or {}
     venue = str(info.get("venue") or "")
