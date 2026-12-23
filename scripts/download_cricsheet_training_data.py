@@ -67,6 +67,7 @@ def collect_matches():
         "source": "Cricsheet official JSON",
         "license": "Open Data Commons Attribution License 1.0",
         "source_url": "https://cricsheet.org/",
+        "attribution": "Cricsheet (https://cricsheet.org/), data licensed under ODC-BY 1.0.",
         "archives": {},
         "accepted_by_format": {},
         "accepted_by_competition": {},
