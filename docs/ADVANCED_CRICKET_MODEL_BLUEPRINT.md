@@ -217,3 +217,22 @@ A read-only ball-by-ball source audit must establish:
 - whether historical records can be joined to existing fixtures and teams without fuzzy identity guesses.
 
 If the source does not contain reliable competition/team-level metadata, ODI rows with ambiguous status must be excluded from International ODI training rather than guessed. T20 rows with ambiguous competition type must be held out until they can be classified. The production fixture list itself remains unchanged; only model eligibility/prediction is in scope.
+
+
+## 10. Ball-by-ball source findings
+
+A read-only GitHub Actions audit of the existing TigZig SQL endpoint succeeded on 2026-12-23. For 2024–2026 it returned 1,236,199 deliveries across 3,867 match groups:
+- International ODI: 350 men's + 221 women's matches.
+- International T20: 1,728 men's + 1,219 women's matches.
+- IPL: 219 men's club matches.
+- The endpoint's match_info table exposes match/team/gender/season/date/venue/event/toss/result/team_type fields, while the delivery table is available for phase and player analysis.
+- This free endpoint audit did not return BBL, PSL, BPL, CPL, ILT20, WBBL, or other franchise league groups. It is therefore useful for internationals and IPL, but insufficient as the sole ball-by-ball source for every current T20 league.
+
+Cricsheet's official match-data catalogue is a stronger candidate for the missing league coverage. Its current catalogue reports 23,661 ball-by-ball matches, including 3,289 ODIs, 5,954 T20 internationals, and dedicated archives for major T20 leagues such as BBL, BPL, CPL, ILT20, IPL, Nepal Premier League, PSL, SA20, WBBL and WPL. It currently withholds 388 Afghanistan-related matches. The official JSON format is described by Cricsheet as its most complete format; its data is published under the Open Data Commons Attribution License. See:
+- https://cricsheet.org/matches/
+- https://cricsheet.org/format/
+- https://cricsheet.org/licensing/
+
+### Source-selection rule
+
+Use Cricsheet's official JSON archives for International ODI and International T20, plus only the T20 league competitions already represented in Cricket AI Pro's existing feed/archive. Do not ingest every competition in Cricsheet just because it exists there. Preserve the current app's live fixture list and league set. Any existing league without verified historical ball-by-ball coverage must be explicitly marked as limited-coverage; do not pretend its player/phase/venue features are complete. If a league-specific source is later needed, it must be a historical-data-only addition and must not add fixtures or competitions to the app.
