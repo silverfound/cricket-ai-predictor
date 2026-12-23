@@ -107,16 +107,30 @@ def build_checkpoint_dataset(matches):
             venue = normalized.get("venue") or "UNKNOWN"
             season = str(info.get("season") or normalized["date"][:4])
             toss = info.get("toss") or {}
-            toss_winner = str(toss.get("winner") or "")
+            toss_winner = str(normalized.get("toss_winner") or "")
             toss_decision = str(toss.get("decision") or "unknown")
-            innings_raw = [x for x in (payload.get("innings") or []) if not x.get("super_over")]
+            all_innings = payload.get("innings") or []
+            # Ties/super overs, DLS/revised targets and shortened first innings are
+            # held out until a dedicated target/overs-aware treatment is validated.
+            if any(x.get("super_over") for x in all_innings):
+                continue
+            innings_raw = list(all_innings)
+            outcome = info.get("outcome") or {}
+            if str(outcome.get("method") or "").casefold() in {"dls", "duckworth-lewis", "duckworth-lewis-stern"}:
+                continue
+            if any(x.get("target") for x in innings_raw):
+                continue
             first_innings = innings_raw[0] if innings_raw else {}
             first_batting = str(first_innings.get("team") or "")
             first_total = None
             first_summary = normalized["innings"][0] if normalized["innings"] else {}
             first_total = int(first_summary.get("runs") or 0)
-            target_team = next((t for t in teams if t != first_batting), "")
             balls_per_over = int(info.get("balls_per_over") or 6)
+            regulation_overs = 50 if fmt == "ODI" else 20
+            # A first innings ending early with wickets in hand is likely shortened;
+            # do not silently train it as a standard-innings example.
+            if int(first_summary.get("legal_balls") or 0) < regulation_overs * balls_per_over and int(first_summary.get("wickets") or 0) < 10:
+                continue
             for index, raw_innings in enumerate(innings_raw[:2]):
                 batting = str(raw_innings.get("team") or "")
                 bowling = next((t for t in teams if t != batting), "")
