@@ -1898,7 +1898,8 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             escapeScenarioText(live.batting_team) + ' ' + escapeScenarioText(live.batting_team_elo) + ' | ' +
             escapeScenarioText(live.bowling_team) + ' ' + escapeScenarioText(live.bowling_team_elo) +
             ' | Elo probability: ' + escapeScenarioText(live.elo_batting_probability) + '% / ' + escapeScenarioText(live.elo_bowling_probability) + '%</p>' +
-            (live.expected_remaining_runs != null ? '<p style="margin:4px 0 0;color:#cbd5e1;">Expected remaining runs: ' + escapeScenarioText(live.expected_remaining_runs) + '</p>' : '') +
+            (live.expected_next_checkpoint_runs != null ? '<p style="margin:4px 0 0;color:#cbd5e1;">Next checkpoint estimate: +' + escapeScenarioText(live.expected_next_checkpoint_runs) + ' runs / +' + escapeScenarioText(live.expected_next_checkpoint_wickets) + ' wickets</p>' : '') +
+            (live.expected_remaining_runs != null ? '<p style="margin:4px 0 0;color:#cbd5e1;">Remaining innings estimate: ' + escapeScenarioText(live.expected_remaining_runs) + ' runs / ' + escapeScenarioText(live.expected_remaining_wickets) + ' wickets</p>' : '') +
             '</div>';
     } else {
         html += '<p style="margin:7px 0;color:#94a3b8;">Abhi exact completed-over scorecard snapshot available nahi. Live probability tabhi dikhayi jayegi jab provider exact checkpoint data dega.</p>';
