@@ -38,13 +38,13 @@ jobs:
           test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
       - name: Train the separate checkpoint candidate for PR validation
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 97
         run: |
           python scripts/download_cricsheet_training_data.py --output /tmp/advanced_training_matches.json --report /tmp/advanced_training_coverage.json
           python scripts/checkpoint_scenario_data.py --matches /tmp/advanced_training_matches.json --states /tmp/checkpoint_states.json --coverage /tmp/checkpoint_coverage.json
           python scripts/train_checkpoint_scenarios.py --input /tmp/checkpoint_states.json --model /tmp/checkpoint_scenario_candidate.joblib --report /tmp/checkpoint_scenario_report.json
       - name: Publish independent checkpoint model artifact
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 97
         uses: actions/upload-artifact@v4
         with:
           name: checkpoint-scenario-runtime
