@@ -28,6 +28,7 @@ jobs:
           python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/audit_prediction_models.py scripts/enrich_match_context.py
           python -m unittest discover -s tests -v
           python scripts/audit_t10_data.py
+          python scripts/audit_free_ball_data.py
           python scripts/audit_prediction_models.py
           python scripts/chronological_elo_backtest.py
           node --check script.js
