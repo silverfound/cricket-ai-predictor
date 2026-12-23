@@ -146,7 +146,7 @@ def _fixture_scope(match):
                       if re.search(r"(?<![a-z0-9])" + re.escape(token) + r"(?![a-z0-9])", comp_key)), None)
         if league or alias:
             competition = SUPPORTED_LEAGUE_LABELS[league] if league else alias
-            return "T20", competition, gender
+            return "T20_LEAGUE", competition, gender
         if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup")):
             return "T20I", "International T20", gender
     return None, competition, "male"
@@ -177,10 +177,10 @@ def _probability(artifact, row):
 def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
                              batting_team, bowling_team, season, toss_decision,
                              toss_winner, innings, checkpoint, runs, wickets, target=0):
-    checkpoints = T20_CHECKPOINTS if fmt in {"T20", "T20I"} else ODI_CHECKPOINTS
+    checkpoints = T20_CHECKPOINTS if fmt in {"T20", "T20I", "T20_LEAGUE"} else ODI_CHECKPOINTS
     if int(checkpoint) not in checkpoints:
         return None
-    total_overs = 20 if fmt in {"T20", "T20I"} else 50
+    total_overs = 20 if fmt in {"T20", "T20I", "T20_LEAGUE"} else 50
     overs_remaining = max(0.0, total_overs - float(checkpoint))
     target = float(target or 0)
     runs_required = max(0.0, target - float(runs)) if int(innings) == 2 and target else -1.0
