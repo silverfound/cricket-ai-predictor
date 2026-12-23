@@ -129,15 +129,11 @@ def _prepare_candidate_frames(frame, feature_columns, categorical_columns, encod
         encoder = OrdinalEncoder(
             handle_unknown="use_encoded_value", unknown_value=-1, dtype=np.int32
         )
-        lgb_frame.loc[:, list(categorical_columns)] = encoder.fit_transform(
-            lgb_frame.loc[:, list(categorical_columns)]
-        )
+        encoded = encoder.fit_transform(lgb_frame.loc[:, list(categorical_columns)])
     else:
-        lgb_frame.loc[:, list(categorical_columns)] = encoder.transform(
-            lgb_frame.loc[:, list(categorical_columns)]
-        )
-    for column in categorical_columns:
-        lgb_frame[column] = lgb_frame[column].astype(np.int32)
+        encoded = encoder.transform(lgb_frame.loc[:, list(categorical_columns)])
+    for index, column in enumerate(categorical_columns):
+        lgb_frame[column] = encoded[:, index].astype(np.int32)
     return catboost_frame, lgb_frame, encoder
 
 
