@@ -97,7 +97,9 @@ def _fixture_scope(match):
         gender = str(match.get("gender") or "").casefold()
         if "female" in gender or "women" in comp_key:
             gender = "female"
-        return ("ODI", competition, gender or "male") if "international" in comp_key else (None, competition, gender or "male")
+        else:
+            gender = "male"
+        return ("ODI", competition, gender) if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup", "championship")) else (None, competition, gender)
     if "t20" in fmt_raw or "twenty" in fmt_raw or "20 over" in fmt_raw:
         gender = str(match.get("gender") or "").casefold()
         if "female" in gender or "women" in comp_key:
@@ -256,6 +258,8 @@ def _scorecard_records(match):
         except (TypeError, ValueError):
             innings_number = inherited_innings
         team = node.get("batting_team") or node.get("team_name") or node.get("team") or node.get("battingTeam")
+        if isinstance(team, dict):
+            team = team.get("name") or team.get("team_name")
         runs = node.get("runs", node.get("total_runs", node.get("total", node.get("score"))))
         wickets = node.get("wickets", node.get("wickets_lost", node.get("wkts", node.get("w"))))
         if isinstance(runs, str):
@@ -265,6 +269,10 @@ def _scorecard_records(match):
                 if wickets is None:
                     wickets = parsed_wickets
         overs = node.get("overs", node.get("overs_completed", node.get("overs_str", node.get("o"))))
+        if overs is None and isinstance(node.get("score"), str):
+            score_overs = re.search(r"\\((\\d+(?:\\.\\d+)?)\\s*(?:ov|overs)", node["score"], re.I)
+            if score_overs:
+                overs = score_overs.group(1)
         if runs is not None and wickets is not None and overs is not None and team:
             try:
                 ov = _overs(overs)
