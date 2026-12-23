@@ -419,6 +419,10 @@ def train_and_evaluate(matches, output_path, report_path):
     for competition, segment in competition_metrics.items():
         if is_segment_better(segment):
             selected_routes["T20_LEAGUE"]["competition_overrides"][competition] = "advanced_candidate"
+    if odi_specialist_report.get("available"):
+        for gender, model_name in odi_specialist_report.get("gender_routes", {}).items():
+            if model_name in {"advanced_candidate", "odi_specialist_candidate"}:
+                selected_routes["ODI"]["gender_overrides"][gender] = "odi_specialist_candidate"
 
     advanced_routes = []
     for fmt, route in selected_routes.items():
@@ -448,6 +452,7 @@ def train_and_evaluate(matches, output_path, report_path):
         },
         "baseline_calibrated": baseline_metrics,
         "candidate_calibrated": candidate_metrics,
+        "odi_specialist": odi_specialist_report,
         "format_metrics": format_metrics,
         "gender_metrics": gender_metrics,
         "competition_metrics": competition_metrics,
@@ -478,6 +483,7 @@ def train_and_evaluate(matches, output_path, report_path):
         "lgb": advanced_ensemble["lgb"],
         "lgb_encoder": advanced_ensemble["encoder"],
         "calibrator": candidate_calibrator,
+        "odi_specialist": odi_specialist,
         "feature_columns": advanced_features,
         "categorical_columns": advanced_categorical,
         "metrics": report,
