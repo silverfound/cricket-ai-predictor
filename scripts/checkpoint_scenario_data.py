@@ -235,6 +235,11 @@ def build_checkpoint_dataset(matches):
                         "first_innings_total": first_total,
                         **context_features,
                     })
+        archive_report[archive_name] = {
+            "label": label,
+            "json_files": sum(1 for n in archive.namelist() if n.lower().endswith(".json")),
+            "accepted_matches": accepted_files,
+        }
     coverage_rows = []
     for (fmt, competition, team), item in sorted(coverage.items()):
         coverage_rows.append({
