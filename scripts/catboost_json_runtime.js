@@ -92,7 +92,24 @@
     return { batting_team_probability: calibrated * 100, bowling_team_probability: (1 - calibrated) * 100,
       elo_batting_probability: elo * 100, batting_elo_points: battingElo, bowling_elo_points: bowlingElo, feature_vector: built.vector, history: built.history };
   }
-  const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint };
+  function predictFirstInningsScore(bundle, state) {
+    if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
+    const projection = bundle.first_innings_projection;
+    if (!projection || !projection.model || !projection.features) throw new Error('First-innings projection model is not included in this browser bundle');
+    if (Number(state.innings || 1) !== 1) throw new Error('First-innings score projection only supports innings one');
+    const built = checkpointFeatureVector(bundle, { ...state, innings: 1, runs: 0, wickets: 0, target: 0 });
+    const features = projection.features, vector = new Array(Number(features.count || 0)).fill(0);
+    for (const [name, value] of Object.entries(built.categorical || {})) {
+      const map = features.categorical_indices?.[name] || {}, index = map[value] ?? map.__UNKNOWN__;
+      if (Number.isInteger(index)) vector[index] = 1;
+    }
+    for (const [name, index] of Object.entries(features.numeric_indices || {})) {
+      const value = built.numeric[name]; vector[index] = Number.isFinite(Number(value)) ? Number(value) : -1;
+    }
+    const predictedRuns = Math.max(0, predictRaw(projection.model, vector));
+    return { predicted_runs: predictedRuns, feature_vector: vector, history: built.history };
+  }
+  const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint, predictFirstInningsScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CatBoostJsonRuntime = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
