@@ -2277,8 +2277,20 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         }
     };
     inningsEl.onchange = updateOrder;
-    tossWinnerEl?.addEventListener('change', updateOrder);
-    tossDecisionEl?.addEventListener('change', updateOrder);
+    if (tossWinnerEl) {
+        const previous = tossWinnerEl.onchange;
+        tossWinnerEl.onchange = function (...args) {
+            if (typeof previous === 'function') previous.apply(this, args);
+            updateOrder();
+        };
+    }
+    if (tossDecisionEl) {
+        const previous = tossDecisionEl.onchange;
+        tossDecisionEl.onchange = function (...args) {
+            if (typeof previous === 'function') previous.apply(this, args);
+            updateOrder();
+        };
+    }
     updateOrder();
     try {
         const saved = JSON.parse(localStorage.getItem(checkpointManualStorageKey(matchId)) || '{}');
@@ -2326,7 +2338,8 @@ async function runManualCheckpointPrediction() {
         result.innerHTML = '<span style="color:#fbbf24;">DLS, revised, shortened, abandoned ya super-over conditions ke liye naya model prediction nahi deta.</span>'; return;
     }
     const storageKey = checkpointManualStorageKey(context.matchId);
-    const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (_) { saved = {}; }
     const manual = { innings, batting_team: battingTeam, checkpoint, runs, wickets, target: innings === 2 ? target : null,
         toss_winner: tossWinner, toss_decision: tossDecision, saved_at: new Date().toISOString() };
     saved.records = Array.isArray(saved.records) ? saved.records : [];
@@ -2346,7 +2359,7 @@ async function runManualCheckpointPrediction() {
     result.innerHTML = '<span style="color:#94a3b8;">Browser AI model load ho raha hai…</span>';
     try {
         if (!window.__checkpointBrowserModelPromise) {
-            window.__checkpointBrowserModelPromise = fetch('data/checkpoint_scenario_browser.json', { cache: 'force-cache' })
+            window.__checkpointBrowserModelPromise = fetch('data/checkpoint_scenario_browser.json', { cache: 'no-cache' })
                 .then(response => { if (!response.ok) throw new Error('Browser model file unavailable'); return response.json(); })
                 .then(model => { if (model.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser model version mismatch'); return model; });
         }
@@ -2356,6 +2369,13 @@ async function runManualCheckpointPrediction() {
         const bowlingTeam = battingTeam === context.team1 ? context.team2 : context.team1;
         const canonical = value => typeof canonicalCricketTeamName === 'function' ? (canonicalCricketTeamName(value) || value) : value;
         const modelBattingTeam = canonical(battingTeam), modelBowlingTeam = canonical(bowlingTeam), modelTossWinner = canonical(tossWinner);
+        const historical = bundle.validation?.test_metrics || {};
+        const historicalMetrics = Number.isFinite(Number(historical.accuracy))
+            ? '<p style="margin:5px 0 0;color:#94a3b8;">Historical holdout (not this match): ' +
+              Number(historical.states || 0) + ' states | Accuracy ' + (Number(historical.accuracy) * 100).toFixed(1) +
+              '% | Log loss ' + Number(historical.log_loss).toFixed(3) +
+              ' | Brier ' + Number(historical.brier_score).toFixed(3) + '</p>'
+            : '';
         const prediction = window.CatBoostJsonRuntime.predictCheckpoint(bundle, {
             fmt: context.fmt, gender: context.gender, competition: context.competition, venue,
             batting_team: modelBattingTeam, bowling_team: modelBowlingTeam, season, toss_decision: tossDecision,
@@ -2377,6 +2397,7 @@ async function runManualCheckpointPrediction() {
             '<p style="margin:5px 0 0;color:#94a3b8;">Elo-implied batting probability: ' + prediction.elo_batting_probability.toFixed(2) +
             '% | Elo points (bat/bowl): ' + prediction.batting_elo_points.toFixed(1) + '/' + prediction.bowling_elo_points.toFixed(1) +
             ' | History confidence: ' + confidence + ' | Samples (bat/bowl/venue): ' + samples.join('/') + '</p>' +
+            historicalMetrics +
             '<small style="color:#64748b;">Manual input saved on this device. Model probabilities are estimates, not guarantees.</small></div>';
     } catch (_) {
         result.innerHTML = '<span style="color:#fbbf24;">Browser model abhi available nahi. Score phone par save ho gaya; model file publish hone ke baad dobara Calculate karein.</span>';
