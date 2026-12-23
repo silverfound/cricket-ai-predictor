@@ -424,6 +424,8 @@ def main():
         # Preserve the primary provider's league identity for the separate
         # checkpoint model; the legacy prediction path does not consume it.
         metadata = item.get("provider_metadata") or {}
+        if not isinstance(metadata, dict):
+            metadata = {}
         for field in ("competition", "league", "tournament"):
             value = item.get(field)
             if isinstance(value, str) and value.strip():
