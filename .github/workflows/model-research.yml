@@ -5,12 +5,14 @@ on:
   schedule:
     - cron: "17 4 1 * *"
   push:
-    branches: [feature/checkpoint-scenario-engine]
+    branches: [main]
     paths:
       - "data/model_scope.json"
       - "scripts/download_cricsheet_training_data.py"
       - "scripts/checkpoint_scenario_data.py"
       - "scripts/train_checkpoint_scenarios.py"
+      - "scripts/export_checkpoint_browser_model.py"
+      - "scripts/catboost_json_runtime.js"
       - "tests/test_checkpoint_scenarios.py"
 
 concurrency:
@@ -63,6 +65,13 @@ jobs:
             --input /tmp/checkpoint_states.json \
             --model /tmp/checkpoint_scenario_candidate.joblib \
             --report /tmp/checkpoint_scenario_report.json
+      - name: Export browser-safe numerical model and verify Python parity
+        run: |
+          python scripts/export_checkpoint_browser_model.py \
+            --input /tmp/checkpoint_states.json \
+            --research-artifact /tmp/checkpoint_scenario_candidate.joblib \
+            --output /tmp/checkpoint_scenario_browser.json
+          test -s /tmp/checkpoint_scenario_browser.json
 
       - name: Publish separate checkpoint model for Pages inference
         uses: actions/upload-artifact@v4
@@ -71,6 +80,7 @@ jobs:
           path: |
             /tmp/checkpoint_scenario_candidate.joblib
             /tmp/checkpoint_scenario_report.json
+            /tmp/checkpoint_scenario_browser.json
           if-no-files-found: error
           retention-days: 90
 

@@ -69,7 +69,10 @@ jobs:
         run: |
           RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=schedule&status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id')"
           if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "main")) | first.id')"
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
             RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "feature/checkpoint-scenario-engine")) | first.id')"
+          fi
           fi
           if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
             echo "No successful independent checkpoint-model training artifact is available; refusing to publish an incomplete snapshot."
@@ -79,6 +82,12 @@ jobs:
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
           test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
           test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
+          if [ -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json ]; then
+            echo "BROWSER_MODEL_AVAILABLE=true" >> "$GITHUB_ENV"
+          else
+            echo "BROWSER_MODEL_AVAILABLE=false" >> "$GITHUB_ENV"
+            echo "Browser-safe checkpoint model not yet present in this historical artifact; keeping the current app unchanged."
+          fi
 
       - name: Fetch all allowed provider pages and compute prediction snapshots
         env:
@@ -109,6 +118,9 @@ jobs:
           cp data/grounds.json _site/data/grounds.json
           cp data/match_context.json _site/data/match_context.json
           cp data/team_aliases.json _site/data/team_aliases.json
+          if [ -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json ]; then
+            cp /tmp/checkpoint-runtime/checkpoint_scenario_browser.json _site/data/checkpoint_scenario_browser.json
+          fi
           test -s _site/data/team_aliases.json
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
