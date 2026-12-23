@@ -43,7 +43,8 @@ except ModuleNotFoundError as exc:
         raise
     from checkpoint_scenario_runtime import load_checkpoint_model, build_match_scenario_payload
 CHECKPOINT_MODEL_PATH=os.environ.get("CHECKPOINT_MODEL_PATH", "").strip()
-CHECKPOINT_MODEL=load_checkpoint_model(CHECKPOINT_MODEL_PATH) if CHECKPOINT_MODEL_PATH else None
+CHECKPOINT_REPORT_PATH=os.environ.get("CHECKPOINT_REPORT_PATH", "").strip()
+CHECKPOINT_MODEL=load_checkpoint_model(CHECKPOINT_MODEL_PATH, CHECKPOINT_REPORT_PATH) if CHECKPOINT_MODEL_PATH else None
 if CHECKPOINT_MODEL_PATH and CHECKPOINT_MODEL is None:
     raise SystemExit("Separate checkpoint scenario model could not be loaded.")
 HISTORY_PATH=Path("data/cricsheet_match_history_2024_2026.json")
