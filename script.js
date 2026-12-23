@@ -1902,6 +1902,14 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             '</div>';
     } else {
         html += '<p style="margin:7px 0;color:#94a3b8;">Abhi exact completed-over scorecard snapshot available nahi. Live probability tabhi dikhayi jayegi jab provider exact checkpoint data dega.</p>';
+        const ratingSource = payload.first_innings_scenarios?.[0] || payload.chase_scenarios?.[0];
+        if (ratingSource) {
+            html += '<p style="margin:5px 0 0;color:#cbd5e1;font-size:10px;">Elo points: ' +
+                escapeScenarioText(ratingSource.batting_team) + ' ' + escapeScenarioText(ratingSource.batting_team_elo) + ' | ' +
+                escapeScenarioText(ratingSource.bowling_team) + ' ' + escapeScenarioText(ratingSource.bowling_team_elo) +
+                ' | Elo probability: ' + escapeScenarioText(ratingSource.elo_batting_probability) + '% / ' +
+                escapeScenarioText(ratingSource.elo_bowling_probability) + '%</p>';
+        }
     }
     const metricsSource = payload.live_checkpoint || payload.first_innings_scenarios?.[0] || payload.chase_scenarios?.[0];
     if (metricsSource) {
@@ -1915,11 +1923,12 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
                 escapeScenarioText(modelMetrics.accuracy != null ? (modelMetrics.accuracy * 100).toFixed(2) + '%' : '—') +
                 ' accuracy | Log loss ' + escapeScenarioText(modelMetrics.log_loss != null ? Number(modelMetrics.log_loss).toFixed(4) : '—') +
                 ' | Brier ' + escapeScenarioText(modelMetrics.brier_score != null ? Number(modelMetrics.brier_score).toFixed(4) : '—') +
-                ' | n=' + escapeScenarioText(modelMetrics.states) + '</p>' +
+                ' | n=' + escapeScenarioText(modelMetrics.states) + ' | Scope: ' + escapeScenarioText(metricsSource.validation_scope || '—') + '</p>' +
                 (baselineMetrics.states != null ? '<p style="margin:4px 0;color:#94a3b8;font-size:10px;">State-only baseline: ' +
                 escapeScenarioText((baselineMetrics.accuracy * 100).toFixed(2) + '%') + ' accuracy | Log loss ' +
                 escapeScenarioText(Number(baselineMetrics.log_loss).toFixed(4)) + ' | Brier ' +
-                escapeScenarioText(Number(baselineMetrics.brier_score).toFixed(4)) + '</p>' : '') +
+                escapeScenarioText(Number(baselineMetrics.brier_score).toFixed(4)) + '</p>' +
+                (modelMetrics.log_loss > baselineMetrics.log_loss ? '<p style="margin:4px 0;color:#fbbf24;font-size:10px;">⚠️ Is segment mein naya model state-only baseline se behtar nahi raha.</p>' : '') : '') +
                 '</details>';
         }
     }
