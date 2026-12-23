@@ -106,6 +106,7 @@ def collect_matches():
     sources = [
         ("ODI International", scope["formats"]["odi"]["source_archive"], None),
         ("T20 International", scope["formats"]["t20_international"]["source_archive"], None),
+        ("The Hundred", scope["formats"]["the_hundred"]["source_archive"], "The Hundred"),
     ]
     sources.extend(
         (competition, archive_name, competition)
