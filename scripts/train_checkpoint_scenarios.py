@@ -349,6 +349,14 @@ def train_and_evaluate(states, model_path, report_path):
         "target_definition": "batting_team_won; probability is batting-side win probability at the selected innings checkpoint",
         "production_ready": False,
         "inference_profiles": _build_inference_profiles(frame),
+        "validation_summary": {
+            "test_states": int(len(y_test)),
+            "overall": _metrics(y_test, full_test),
+            "state_only_baseline": _metrics(y_test, base_test),
+            "elo_implied": _metrics(y_test, elo_test),
+            "checkpoint_segments": segment_report,
+            "competition_checkpoint_segments": competition_segment_report,
+        },
     }
     joblib.dump(artifacts, model_path)
     report = {
