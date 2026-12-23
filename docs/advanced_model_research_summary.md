@@ -121,3 +121,18 @@ The generated route map is included in the workflow report and candidate artifac
 - No automatic promotion or merge is performed.
 
 The candidate is not globally production-ready. Only the validated T20 International and selected T20 league segments are recommended for a future, separately approved integration. All other segments continue using the current production model.
+
+
+## Checkpoint scenario engine — final requirement, not yet implemented
+
+The user-approved design is a separate scenario-probability engine, not a ball-by-ball predictor.
+
+- T20 checkpoints only: 6, 10, 15, 20 overs.
+- ODI checkpoints only: 10, 20, 30, 40, 50 overs.
+- After toss: precompute first-innings win probabilities for multiple possible score/wicket combinations at each checkpoint.
+- At innings break: use the actual first-innings total/target to calculate fresh chase probabilities for multiple score/wicket combinations at the same checkpoints.
+- At each checkpoint in the match, display the corresponding probability from a reliable scorecard snapshot. No delivery-by-delivery feed or prediction is required.
+- At the completed final checkpoint, use the actual result when known.
+- Fancy/over sections align to these exact checkpoints; this is not a promise of market outcomes.
+
+This is a specification only. The current 157-feature candidate remains a pre-match research model. The checkpoint engine still needs separate implementation, historical state training, chronological match-grouped evaluation, calibration, edge-case tests, and an isolated production integration proposal. No production code or artifacts have been changed.
