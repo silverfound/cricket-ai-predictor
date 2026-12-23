@@ -2,7 +2,7 @@ import unittest
 
 import pandas as pd
 
-from scripts.checkpoint_scenario_data import _raw_innings_snapshots, _is_standard_target, CHECKPOINTS
+from scripts.checkpoint_scenario_data import _raw_innings_snapshots, _is_standard_target, _is_probability_checkpoint, CHECKPOINTS
 from scripts.train_checkpoint_scenarios import _prepare, _metrics, _elo_win_probability
 
 
@@ -11,6 +11,12 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(CHECKPOINTS["T20I"], (6, 10, 15, 20))
         self.assertEqual(CHECKPOINTS["T20_LEAGUE"], (6, 10, 15, 20))
         self.assertEqual(CHECKPOINTS["ODI"], (10, 20, 30, 40, 50))
+
+    def test_terminal_chase_checkpoint_is_result_not_probability(self):
+        self.assertFalse(_is_probability_checkpoint(True, 20, 20))
+        self.assertFalse(_is_probability_checkpoint(True, 50, 50))
+        self.assertTrue(_is_probability_checkpoint(False, 20, 20))
+        self.assertTrue(_is_probability_checkpoint(True, 15, 20))
 
     def test_standard_full_length_chase_target_is_kept(self):
         innings = [
