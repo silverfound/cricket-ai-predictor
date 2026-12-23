@@ -40,7 +40,7 @@ def _row_dict(row):
 # Pre-innings score projections for BOTH innings. Exclude current score and
 # wicket fields; keep innings number and the second-innings target because the
 # chase target is known before the second innings begins. The browser runtime
-# also blends this model with sample-counted venue/team/opponent history.
+# also blends this model with sample-counted venue/team/opponent history at each checkpoint.
 PROJECTION_NUMERIC = [name for name in NUMERIC if name not in {
     "runs", "wickets", "run_rate", "overs_remaining",
     "runs_required", "required_rate",
