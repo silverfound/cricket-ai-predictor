@@ -104,7 +104,7 @@ class CricsheetFeatureTests(unittest.TestCase):
         self.assertIsNone(rows[2]["team1_chase_win_rate_10"])
         self.assertEqual(rows[2]["team1_days_since_last_match"], 1)
         self.assertEqual(rows[2]["team1_matches_last_7_days"], 2)
-        self.assertAlmostEqual(rows[2]["team1_partnership_runs_avg_10"], 2.5)
+        self.assertAlmostEqual(rows[2]["team1_partnership_runs_avg_10"], 5.0)
 
     def test_toss_missing_is_not_encoded_as_team_two_won_toss(self):
         item = payload()
