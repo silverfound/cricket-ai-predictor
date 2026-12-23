@@ -163,6 +163,29 @@ def train_and_evaluate(states, model_path, report_path):
     test_frame = frame.loc[test].reset_index(drop=True)
     y_test = labels[test_idx]
     elo_test = _elo_win_probability(test_frame)
+
+    # Expose the latest historical Elo points for each supported team/competition
+    # context. These are ratings from the training history, not win probabilities.
+    latest_ratings = {}
+    for row in frame.to_dict("records"):
+        rating_date = str(row.get("date").date()) if pd.notna(row.get("date")) else ""
+        for team, points in (
+            (row.get("batting_team"), row.get("batting_elo")),
+            (row.get("bowling_team"), row.get("bowling_elo")),
+        ):
+            if not team or points is None or pd.isna(points):
+                continue
+            key = (row.get("format"), row.get("gender"), row.get("competition"), team)
+            if key not in latest_ratings or rating_date > latest_ratings[key]["as_of_date"]:
+                latest_ratings[key] = {
+                    "format": row.get("format"), "gender": row.get("gender"),
+                    "competition": row.get("competition"), "team": team,
+                    "elo_points": float(points), "as_of_date": rating_date,
+                    "rating_scope": "format_and_gender_history",
+                }
+    team_elo_ratings = [
+        latest_ratings[key] for key in sorted(latest_ratings)
+    ]
     segment_report = {}
     for (fmt, innings, checkpoint), group in test_frame.groupby(["format", "innings", "checkpoint"]):
         mask = (
@@ -214,6 +237,7 @@ def train_and_evaluate(states, model_path, report_path):
             "match_grouped_by_date": True,
         },
         "elo_rating_test": _metrics(y_test, elo_test),
+        "team_elo_ratings": team_elo_ratings,
         "state_only_baseline_test": _metrics(y_test, base_test),
         "team_context_test": _metrics(y_test, full_test),
         "production_model_comparison": {
@@ -221,7 +245,7 @@ def train_and_evaluate(states, model_path, report_path):
             "reason": "Faithful historical production predictions are not present in this research dataset; the frozen production model is not substituted with a retrained proxy.",
         },
         "probability_semantics": {
-            "elo_rating": "Elo points are team-strength ratings; this metric is the Elo-implied batting-side win probability.",
+            "elo_rating": "team_elo_ratings contains the latest historical Elo points per supported team/competition context; the Elo metric is the Elo-implied batting-side win probability. Elo points are scoped by format and gender history.",
             "team_context_model": "Calibrated batting-side match-win probability at the checkpoint.",
             "model_performance": "Accuracy, log loss and Brier score are historical test-set metrics, not match-specific win probabilities.",
         },
