@@ -189,6 +189,8 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
         model_format = "ODI"
     elif raw_format in {"T20", "IT20"} and team_type == "international":
         model_format = "T20I"
+    elif team_type == "club" and competition.casefold() == "the hundred" and raw_format in {"T20", "100", "HUNDRED"}:
+        model_format = "THE_HUNDRED"
     elif raw_format == "T20" and team_type == "club":
         allowed = {str(name).strip().casefold() for name in allowed_leagues}
         if not competition or competition.casefold() not in allowed:
@@ -245,6 +247,7 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
         "venue_raw": venue_raw,
         "city": str(info.get("city") or ""),
         "season": str(info.get("season") or ""),
+        "balls_per_over": balls_per_over,
         "toss_winner": toss_winner,
         "toss_decision": str(toss.get("decision") or ""),
         "players": info.get("players") or {},
@@ -268,15 +271,16 @@ def _team_match_stats(match, team):
         for innings in batting
         for partnership in innings.get("partnerships", [])
     ]
+    balls_per_over = max(1, int(match.get("balls_per_over") or 6))
     partnership_run_rates = [
-        partnership["runs"] / (partnership["legal_balls"] / 6)
+        partnership["runs"] / (partnership["legal_balls"] / balls_per_over)
         for partnership in partnerships if partnership.get("legal_balls", 0) > 0
     ]
     extras_by_type = {
         key: sum(innings["extras_by_type"].get(key, 0) for innings in bowling)
         for key in ("wides", "noballs", "byes", "legbyes", "penalty")
     }
-    bowling_overs = bowl_balls / 6 if bowl_balls else 0
+    bowling_overs = bowl_balls / balls_per_over if bowl_balls else 0
 
     player_batters = {}
     for innings in batting:
@@ -315,8 +319,8 @@ def _team_match_stats(match, team):
         "runs": bat_runs,
         "legal_balls": bat_balls,
         "wickets_lost": wickets_lost,
-        "run_rate": bat_runs / (bat_balls / 6) if bat_balls else None,
-        "bowling_economy": bowl_runs / (bowl_balls / 6) if bowl_balls else None,
+        "run_rate": bat_runs / (bat_balls / balls_per_over) if bat_balls else None,
+        "bowling_economy": bowl_runs / (bowl_balls / balls_per_over) if bowl_balls else None,
         "bowling_wickets": bowl_wickets,
         "bowling_dot_rate": bowl_dots / bowl_balls if bowl_balls else None,
         "bowling_boundary_rate": bowl_boundaries / bowl_balls if bowl_balls else None,
@@ -363,7 +367,7 @@ def _team_match_stats(match, team):
         phase_rows = [inn["phases"][phase] for inn in batting]
         phase_runs = sum(x["runs"] for x in phase_rows)
         phase_balls = sum(x["legal_balls"] for x in phase_rows)
-        result[f"{phase}_run_rate"] = phase_runs / (phase_balls / 6) if phase_balls else None
+        result[f"{phase}_run_rate"] = phase_runs / (phase_balls / balls_per_over) if phase_balls else None
         result[f"{phase}_wickets"] = sum(x["wickets"] for x in phase_rows)
     return result
 
