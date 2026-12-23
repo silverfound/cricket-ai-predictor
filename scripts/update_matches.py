@@ -421,6 +421,21 @@ def main():
     if not items:
         raise SystemExit('All provider fixtures were excluded by training-eligibility filters; prior snapshot left untouched.')
     for item in items:
+        # Preserve the primary provider's league identity for the separate
+        # checkpoint model; the legacy prediction path does not consume it.
+        metadata = item.get("provider_metadata") or {}
+        for field in ("competition", "league", "tournament"):
+            value = item.get(field)
+            if isinstance(value, str) and value.strip():
+                item[field] = {"name": value.strip(), "title": value.strip()}
+        if not item.get("league"):
+            league = metadata.get("league")
+            if isinstance(league, dict):
+                league_name = league.get("name") or league.get("title") or league.get("shortName")
+                if league_name:
+                    item["league"] = {"name": str(league_name), "title": str(league_name)}
+            elif league:
+                item["league"] = {"name": str(league), "title": str(league)}
         pred=make_prediction(item)
         if pred: item['ai_prediction']=pred
         if CHECKPOINT_MODEL is not None:
