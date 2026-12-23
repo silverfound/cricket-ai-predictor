@@ -1,0 +1,202 @@
+"""Build checkpoint-state training rows and an honest team coverage matrix.
+
+Research-only. Reads the locked Cricsheet archives; never touches production data.
+Each sample is a completed-over snapshot at the exact approved checkpoints.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from collections import Counter, defaultdict
+from pathlib import Path
+
+try:
+    from scripts.download_cricsheet_training_data import collect_matches, fetch_archive, load_scope
+    from scripts.cricsheet_features import extract_match_summary
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":
+        raise
+    from download_cricsheet_training_data import collect_matches, fetch_archive, load_scope
+    from cricsheet_features import extract_match_summary
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECKPOINTS = {"ODI": (10, 20, 30, 40, 50), "T20I": (6, 10, 15, 20), "T20_LEAGUE": (6, 10, 15, 20)}
+MAX_WICKETS = 10
+
+
+def _delivery_totals(innings, balls_per_over):
+    score = wickets = legal_balls = 0
+    snapshots = {}
+    for over in innings.get("overs") or []:
+        for delivery in over.get("deliveries") or []:
+            runs = delivery.get("runs") or {}
+            extras = delivery.get("extras") or {}
+            score += int(runs.get("total") or 0)
+            wickets += len(delivery.get("wickets") or [])
+            wides = int(extras.get("wides") or 0) > 0
+            no_balls = int(extras.get("noballs", extras.get("no_balls", 0)) or 0) > 0
+            if not wides and not no_balls:
+                legal_balls += 1
+        completed = legal_balls // max(1, balls_per_over)
+        if completed in CHECKPOINTS.get("ODI" if innings.get("_format") == "ODI" else "T20I", ()):
+            snapshots[completed] = {
+                "overs": completed, "runs": score, "wickets": min(MAX_WICKETS, wickets),
+                "legal_balls": legal_balls,
+            }
+    return snapshots, score, min(MAX_WICKETS, wickets), legal_balls
+
+
+def _raw_innings_snapshots(raw_innings, fmt, balls_per_over):
+    score = wickets = legal_balls = 0
+    snapshots = {}
+    checkpoints = CHECKPOINTS[fmt]
+    for over in raw_innings.get("overs") or []:
+        for delivery in over.get("deliveries") or []:
+            runs = delivery.get("runs") or {}
+            extras = delivery.get("extras") or {}
+            score += int(runs.get("total") or 0)
+            wickets += len(delivery.get("wickets") or [])
+            wides = int(extras.get("wides") or 0) > 0
+            no_balls = int(extras.get("noballs", extras.get("no_balls", 0)) or 0) > 0
+            if not wides and not no_balls:
+                legal_balls += 1
+        completed = legal_balls // max(1, balls_per_over)
+        if completed in checkpoints and legal_balls % max(1, balls_per_over) == 0:
+            snapshots[completed] = {
+                "overs": completed, "runs": score, "wickets": min(MAX_WICKETS, wickets),
+                "legal_balls": legal_balls,
+            }
+    return snapshots, score, min(MAX_WICKETS, wickets), legal_balls
+
+
+def build_checkpoint_dataset(matches):
+    """Return per-checkpoint states plus team/competition coverage."""
+    scope = load_scope()
+    allowed = set(scope["existing_t20_leagues"])
+    sources = [
+        ("ODI International", scope["formats"]["odi"]["source_archive"], None),
+        ("T20 International", scope["formats"]["t20_international"]["source_archive"], None),
+        *[(name, archive, name) for name, archive in scope["existing_t20_leagues"].items()],
+    ]
+    match_index = {(m["match_id"], m["date"], tuple(m["teams"]), m["format"], m["competition"]): m for m in matches}
+    states, coverage = [], defaultdict(lambda: {
+        "matches": set(), "innings": 0, "deliveries": 0, "seasons": set(),
+        "venues": set(), "opponents": set(), "checkpoint_states": 0,
+        "first_date": None, "last_date": None,
+    })
+    archive_report = {}
+    for label, archive_name, competition in sources:
+        archive = fetch_archive(archive_name)
+        accepted_files = 0
+        for filename in sorted(n for n in archive.namelist() if n.lower().endswith(".json")):
+            payload = json.loads(archive.read(filename).decode("utf-8"))
+            normalized = extract_match_summary(
+                payload, match_id=Path(filename).stem, source_competition=competition,
+                allowed_leagues=allowed,
+            )
+            if normalized is None:
+                continue
+            key = (normalized["match_id"], normalized["date"], tuple(normalized["teams"]),
+                   normalized["format"], normalized["competition"])
+            if key not in match_index:
+                continue
+            accepted_files += 1
+            info = payload.get("info") or {}
+            fmt = normalized["format"]
+            teams = normalized["teams"]
+            venue = normalized.get("venue") or "UNKNOWN"
+            season = str(info.get("season") or normalized["date"][:4])
+            toss = info.get("toss") or {}
+            toss_winner = str(toss.get("winner") or "")
+            toss_decision = str(toss.get("decision") or "unknown")
+            innings_raw = [x for x in (payload.get("innings") or []) if not x.get("super_over")]
+            first_innings = innings_raw[0] if innings_raw else {}
+            first_batting = str(first_innings.get("team") or "")
+            first_total = None
+            first_summary = normalized["innings"][0] if normalized["innings"] else {}
+            first_total = int(first_summary.get("runs") or 0)
+            target_team = next((t for t in teams if t != first_batting), "")
+            balls_per_over = int(info.get("balls_per_over") or 6)
+            for index, raw_innings in enumerate(innings_raw[:2]):
+                batting = str(raw_innings.get("team") or "")
+                bowling = next((t for t in teams if t != batting), "")
+                if batting not in teams or not bowling:
+                    continue
+                snapshots, final_runs, final_wickets, final_balls = _raw_innings_snapshots(
+                    raw_innings, fmt, balls_per_over
+                )
+                innings_no = index + 1
+                is_chase = innings_no == 2
+                target = first_total + 1 if is_chase else 0
+                match_winner = normalized["winner"]
+                batting_won = int(match_winner == batting)
+                cov = coverage[(fmt, normalized["competition"], batting)]
+                cov["matches"].add(normalized["match_id"])
+                cov["innings"] += 1
+                cov["deliveries"] += sum(len(o.get("deliveries") or []) for o in raw_innings.get("overs") or [])
+                cov["seasons"].add(season)
+                cov["venues"].add(venue)
+                cov["opponents"].add(bowling)
+                cov["first_date"] = min(cov["first_date"], normalized["date"]) if cov["first_date"] else normalized["date"]
+                cov["last_date"] = max(cov["last_date"], normalized["date"]) if cov["last_date"] else normalized["date"]
+                for checkpoint in CHECKPOINTS[fmt]:
+                    state = snapshots.get(checkpoint)
+                    if not state:
+                        continue
+                    cov["checkpoint_states"] += 1
+                    overs_remaining = max(0, (50 if fmt == "ODI" else 20) - checkpoint)
+                    legal_remaining = max(0, overs_remaining * balls_per_over)
+                    required_rate = ((target - state["runs"]) * 6 / legal_remaining) if is_chase and legal_remaining else 0.0
+                    states.append({
+                        "match_id": normalized["match_id"], "date": normalized["date"],
+                        "format": fmt, "gender": normalized["gender"],
+                        "competition": normalized["competition"], "season": season,
+                        "venue": venue, "batting_team": batting, "bowling_team": bowling,
+                        "innings": innings_no, "checkpoint": checkpoint,
+                        "runs": state["runs"], "wickets": state["wickets"],
+                        "run_rate": state["runs"] * 6 / max(1, state["legal_balls"]),
+                        "overs_remaining": overs_remaining,
+                        "target": target, "runs_required": max(0, target - state["runs"]) if is_chase else 0,
+                        "required_rate": required_rate,
+                        "toss_winner_batting": int(toss_winner == batting) if toss_winner in teams else -1,
+                        "toss_decision": toss_decision,
+                        "final_innings_runs": final_runs, "final_innings_wickets": final_wickets,
+                        "final_innings_legal_balls": final_balls,
+                        "batting_team_won": batting_won,
+                        "first_innings_total": first_total,
+                    })
+    coverage_rows = []
+    for (fmt, competition, team), item in sorted(coverage.items()):
+        coverage_rows.append({
+            "format": fmt, "competition": competition, "team": team,
+            "matches": len(item["matches"]), "innings": item["innings"],
+            "deliveries": item["deliveries"], "seasons": sorted(item["seasons"]),
+            "venues": sorted(item["venues"]), "opponents": sorted(item["opponents"]),
+            "checkpoint_states": item["checkpoint_states"],
+            "first_date": item["first_date"], "last_date": item["last_date"],
+        })
+    return states, {
+        "source": "Cricsheet official JSON", "license": "ODC-BY 1.0",
+        "coverage_rows": coverage_rows, "coverage_team_competition_rows": len(coverage_rows),
+        "scenario_states": len(states), "archives": archive_report,
+        "note": "Coverage reflects only completed, in-scope Cricsheet matches with valid innings; sparse team/opponent/venue cells require hierarchical backoff.",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--matches", default="/tmp/advanced_training_matches.json")
+    parser.add_argument("--states", default="/tmp/checkpoint_states.json")
+    parser.add_argument("--coverage", default="/tmp/checkpoint_coverage.json")
+    args = parser.parse_args()
+    matches = json.loads(Path(args.matches).read_text(encoding="utf-8"))
+    states, report = build_checkpoint_dataset(matches)
+    Path(args.states).write_text(json.dumps(states, ensure_ascii=False), encoding="utf-8")
+    Path(args.coverage).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"CHECKPOINT_STATES={len(states)}")
+    print(f"TEAM_COMPETITION_COVERAGE_ROWS={len(report['coverage_rows'])}")
+    print(f"CHECKPOINT_COVERAGE={args.coverage}")
+
+
+if __name__ == "__main__":
+    main()
