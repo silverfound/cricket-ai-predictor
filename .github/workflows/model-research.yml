@@ -1,9 +1,6 @@
 name: Advanced model research
 
 on:
-  push:
-    branches:
-      - "feature/checkpoint-scenario-engine"
   pull_request:
     paths:
       - "data/model_scope.json"
