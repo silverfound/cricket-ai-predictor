@@ -6,7 +6,16 @@ const bundle = {
   model: { features_info: { float_features: [{feature_index:0},{feature_index:1}] }, scale_and_bias: [1,[0]],
     oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:1,border:20}], leaf_values: [-0.5,0.5] }] },
   calibrator: { coefficient: 1.1, intercept: 0.1 },
-  inference_profiles: { batting:{}, bowling:{}, venue:{}, matchup:{}, competition:{}, format:{} }
+  inference_profiles: { batting:{}, bowling:{}, venue:{}, matchup:{}, competition:{}, format:{},
+    venue_batting_bowling_scenarios: {
+      'exact:ODI|male|International ODI|Ground|A|B|1|30': {
+        sample_matches: 20, score_q20: 170, score_q50: 200, score_q80: 225
+      },
+      'exact:ODI|male|International ODI|Ground|A|C|1|30': {
+        sample_matches: 8, score_q20: 140, score_q50: 150, score_q80: 165
+      }
+    }
+  }
 };
 const state = { fmt:'ODI', gender:'male', competition:'International ODI', venue:'Ground', batting_team:'A',
   bowling_team:'B', season:2026, toss_decision:'bat', toss_winner:'A', innings:1, checkpoint:30, runs:180, wickets:4 };
@@ -25,8 +34,16 @@ const projectionBundle = {...bundle, innings_score_projection: {
     oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:1,border:20}], leaf_values: [150,180] }] }
 }};
 const firstInningsForecast = runtime.predictFirstInningsScore(projectionBundle, state);
-assert.equal(firstInningsForecast.predicted_runs, 180);
+assert.equal(firstInningsForecast.model_predicted_runs, 180);
+assert.equal(firstInningsForecast.scenario_historical_median, 200);
+assert.equal(firstInningsForecast.scenario_sample_matches, 20);
+assert.equal(firstInningsForecast.scenario_source, 'exact_competition_venue_batting_bowling');
+assert.equal(firstInningsForecast.scenario_weight, 0.4);
+assert.equal(firstInningsForecast.predicted_runs, 188);
 assert.equal(firstInningsForecast.feature_vector[1], 30);
+const otherOpponent = runtime.predictInningsScore(projectionBundle, {...state, bowling_team:'C'});
+assert.equal(otherOpponent.scenario_historical_median, 150);
+assert.equal(otherOpponent.predicted_runs, 171);
 const secondInningsForecast = runtime.predictInningsScore(projectionBundle, {...state, innings: 2, target: 185});
 assert.equal(secondInningsForecast.innings, 2);
 assert.equal(secondInningsForecast.target, 185);
