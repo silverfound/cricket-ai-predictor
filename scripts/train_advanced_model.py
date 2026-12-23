@@ -237,11 +237,14 @@ def train_and_evaluate(matches, output_path, report_path):
     test_metadata = frame.iloc[test_indices].reset_index(drop=True)
     test_labels = labels[test_indices]
 
-    def segment_report(column, minimum_matches=50):
+    def segment_report(column, minimum_matches=50, base_mask=None):
         segments = {}
         regressions = []
-        for value in sorted(test_metadata[column].fillna("__UNKNOWN__").astype(str).unique()):
-            mask = test_metadata[column].fillna("__UNKNOWN__").astype(str).eq(value).to_numpy()
+        values = test_metadata[column].fillna("__UNKNOWN__").astype(str)
+        for value in sorted(values.unique()):
+            mask = values.eq(value).to_numpy()
+            if base_mask is not None:
+                mask = mask & base_mask
             if int(mask.sum()) < minimum_matches:
                 continue
             baseline_segment = _metrics(test_labels[mask], baseline_test_calibrated[mask])
@@ -258,9 +261,16 @@ def train_and_evaluate(matches, output_path, report_path):
         return segments, regressions
 
     format_metrics, format_regressions = segment_report("format", minimum_matches=50)
-    gender_metrics, gender_regressions = segment_report("gender", minimum_matches=100)
+    gender_metrics = {}
+    gender_regressions = {}
+    for fmt in sorted(test_metadata["format"].astype(str).unique()):
+        format_mask = test_metadata["format"].astype(str).eq(fmt).to_numpy()
+        gender_metrics[fmt], gender_regressions[fmt] = segment_report(
+            "gender", minimum_matches=100, base_mask=format_mask
+        )
+    t20_league_mask = test_metadata["format"].astype(str).eq("T20_LEAGUE").to_numpy()
     competition_metrics, competition_regressions = segment_report(
-        "competition", minimum_matches=100
+        "competition", minimum_matches=50, base_mask=t20_league_mask
     )
 
     def is_segment_better(segment):
@@ -281,13 +291,8 @@ def train_and_evaluate(matches, output_path, report_path):
             "competition_overrides": {},
         },
     }
-    for gender, segment in gender_metrics.items():
-        fmt_rows = test_metadata[test_metadata["gender"].astype(str) == gender]
-        if len(fmt_rows) < 100:
-            continue
-        formats_in_segment = set(fmt_rows["format"].astype(str))
-        if len(formats_in_segment) == 1:
-            fmt = next(iter(formats_in_segment))
+    for fmt, segments in gender_metrics.items():
+        for gender, segment in segments.items():
             if fmt in selected_routes and is_segment_better(segment):
                 selected_routes[fmt]["gender_overrides"][gender] = "advanced_candidate"
     for competition, segment in competition_metrics.items():
