@@ -216,6 +216,10 @@ def build_checkpoint_dataset(matches):
                     state = snapshots.get(checkpoint)
                     if not state:
                         continue
+                    # Once the chase reaches its terminal checkpoint, the actual
+                    # result is known; do not train a speculative win probability.
+                    if is_chase and checkpoint == regulation_overs:
+                        continue
                     next_checkpoint = (
                         CHECKPOINTS[fmt][checkpoint_index + 1]
                         if checkpoint_index + 1 < len(CHECKPOINTS[fmt]) else None
