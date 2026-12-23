@@ -18,7 +18,12 @@ from catboost import CatBoostClassifier, Pool
 from sklearn.feature_extraction import DictVectorizer
 from sklearn.linear_model import LogisticRegression
 
-from scripts.train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics
+try:
+    from scripts.train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":
+        raise
+    from train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics
 
 
 def _row_dict(row):

@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import time
 from collections import Counter
 from pathlib import Path
@@ -27,34 +28,72 @@ ROOT = Path(__file__).resolve().parents[1]
 SCOPE_PATH = ROOT / "data" / "model_scope.json"
 BASE_URL = "https://cricsheet.org/downloads/"
 MAX_ARCHIVE_BYTES = 100 * 1024 * 1024
+ARCHIVE_CACHE_DIR = Path(os.environ.get("CRICSHEET_CACHE_DIR", "/tmp/cricsheet-cache"))
 
 
 def load_scope():
     return json.loads(SCOPE_PATH.read_text(encoding="utf-8"))
 
 
-def fetch_archive(archive_name, attempts=5):
+def fetch_archive(archive_name, attempts=6):
     if "/" in archive_name or not archive_name.endswith(".zip"):
         raise ValueError(f"Invalid Cricsheet archive name: {archive_name!r}")
-    last_error = None
-    for attempt in range(max(1, int(attempts))):
+    ARCHIVE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cache_path = ARCHIVE_CACHE_DIR / archive_name
+    if cache_path.is_file():
         try:
-            response = requests.get(BASE_URL + archive_name, timeout=(20, 180))
+            cached = ZipFile(cache_path)
+            bad_member = cached.testzip()
+            if not bad_member:
+                print(f"CRICSHEET_CACHE_HIT {archive_name}")
+                return cached
+            cached.close()
+        except BadZipFile:
+            pass
+        cache_path.unlink(missing_ok=True)
+
+    last_error = None
+    delays = (5, 15, 30, 60, 120, 180)
+    for attempt in range(max(1, int(attempts))):
+        response = None
+        try:
+            response = requests.get(
+                BASE_URL + archive_name,
+                timeout=(20, 180),
+                headers={
+                    "User-Agent": "CricketAIPro-training/1.0 (Cricsheet ODC-BY data downloader)",
+                    "Accept": "application/zip, application/octet-stream;q=0.9, */*;q=0.5",
+                },
+            )
             response.raise_for_status()
             if len(response.content) > MAX_ARCHIVE_BYTES:
                 raise ValueError(f"Archive unexpectedly large: {archive_name}")
+            if not response.content.startswith(b"PK"):
+                preview = response.content[:120].decode("utf-8", errors="replace").replace("\n", " ")
+                raise BadZipFile(
+                    f"Cricsheet returned a non-ZIP response for {archive_name}: "
+                    f"status={response.status_code}, content_type={response.headers.get('Content-Type')}, "
+                    f"bytes={len(response.content)}, preview={preview!r}"
+                )
             archive = ZipFile(io.BytesIO(response.content))
             bad_member = archive.testzip()
             if bad_member:
                 raise BadZipFile(f"Corrupt ZIP member {bad_member!r} in {archive_name}")
-            return archive
+            cache_path.write_bytes(response.content)
+            return ZipFile(cache_path)
         except (requests.RequestException, BadZipFile) as exc:
             last_error = exc
             if attempt + 1 >= max(1, int(attempts)):
                 break
-            # Cricsheet may transiently return an incomplete/HTML response while
-            # archives are being refreshed. Retry before failing the research run.
-            time.sleep(2 ** attempt)
+            retry_after = 0
+            if response is not None:
+                try:
+                    retry_after = int(response.headers.get("Retry-After", "0"))
+                except (TypeError, ValueError):
+                    retry_after = 0
+            delay = max(retry_after, delays[min(attempt, len(delays) - 1)])
+            print(f"CRICSHEET_RETRY {archive_name}: attempt={attempt + 1}/{attempts}, wait={delay}s, reason={type(exc).__name__}")
+            time.sleep(delay)
     raise ValueError(
         f"Could not download a valid Cricsheet archive after {attempts} attempts: {archive_name}"
     ) from last_error
@@ -124,6 +163,7 @@ def collect_matches():
             "accepted_matches": accepted,
         }
         print(f"CRICSHEET_ARCHIVE {archive_name}: json={len(json_files)} accepted={accepted}")
+        time.sleep(1.0)
 
     matches.sort(key=lambda item: (item["date"], item["match_id"]))
     report["accepted_by_format"] = dict(Counter(item["format"] for item in matches))
