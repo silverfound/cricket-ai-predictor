@@ -1,7 +1,9 @@
-"""Train and chronologically evaluate isolated checkpoint scenario models.
+"""Train isolated checkpoint models and hierarchical historical scenario fallbacks.
 
 No production model/artifact is read or modified. All checkpoints from one match
 remain in the same chronological partition because partitions are date-based.
+Scenario profiles back off from exact venue/team/opponent history to team,
+venue, competition and format history without mixing formats or genders.
 """
 from __future__ import annotations
 
