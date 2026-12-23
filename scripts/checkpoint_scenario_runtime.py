@@ -1,0 +1,391 @@
+"""Runtime inference for the separate checkpoint scenario model.
+
+The user's original Colab-trained model is not imported, loaded, or modified here.
+This module consumes only the independently trained checkpoint candidate artifact.
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+
+T20_CHECKPOINTS = (6, 10, 15, 20)
+ODI_CHECKPOINTS = (10, 20, 30, 40, 50)
+SUPPORTED_LEAGUES = {
+    "big bash league", "women's big bash league", "bangladesh premier league",
+    "caribbean premier league", "women's caribbean premier league",
+    "indian premier league", "international league t20", "lanka premier league",
+    "major league cricket", "nepal premier league", "pakistan super league",
+    "sa20", "women's premier league",
+}
+PROFILE_NUMERIC = [
+    "batting_elo", "bowling_elo", "batting_recent_win_rate_5",
+    "batting_recent_win_rate_10", "batting_recent_runs_10",
+    "batting_recent_wickets_lost_10", "batting_recent_run_rate_10",
+    "batting_recent_powerplay_run_rate_10", "batting_recent_middle_run_rate_10",
+    "batting_recent_death_run_rate_10", "bowling_recent_economy_10",
+    "bowling_recent_wickets_10", "bowling_recent_dot_rate_10",
+    "bowling_recent_death_wickets_10", "bowling_recent_death_run_rate_10",
+    "batting_comp_recent_runs_10", "batting_comp_recent_run_rate_10",
+    "bowling_comp_recent_economy_10", "bowling_comp_recent_wickets_10",
+    "venue_first_innings_runs_avg_10", "venue_bat_first_win_rate_10",
+    "matchup_win_rate_10",
+]
+DYNAMIC_NUMERIC = [
+    "innings", "checkpoint", "runs", "wickets", "run_rate",
+    "overs_remaining", "target", "runs_required", "required_rate",
+    "toss_winner_batting",
+]
+CATEGORICAL = [
+    "format", "gender", "competition", "venue", "batting_team",
+    "bowling_team", "season", "toss_decision",
+]
+
+
+def load_checkpoint_model(path):
+    if not path or not Path(path).is_file():
+        return None
+    artifact = joblib.load(path)
+    required = ("classifier", "win_probability_calibrator", "inference_profiles")
+    if artifact.get("model_type") != "checkpoint_scenario_research_only":
+        raise ValueError("Checkpoint artifact has an unexpected model type")
+    if any(key not in artifact for key in required):
+        raise ValueError("Checkpoint artifact is missing runtime inference metadata")
+    return artifact
+
+
+def _key(*parts):
+    return "|".join(str(value if value not in (None, "") else "__UNKNOWN__") for value in parts)
+
+
+def _profile(artifact, group, exact_key, fallback_key=None, minimum=8):
+    profiles = artifact["inference_profiles"]
+    item = profiles.get(group, {}).get(exact_key)
+    if item and int(item.get("sample_matches", 0)) >= minimum:
+        return item, "team/opponent/venue"
+    if fallback_key:
+        item = profiles.get("competition", {}).get(fallback_key)
+        if item and int(item.get("sample_matches", 0)) >= minimum:
+            return item, "competition"
+    fmt_key = fallback_key.rsplit("|", 1)[0] if fallback_key else None
+    if fmt_key:
+        item = profiles.get("format", {}).get(fmt_key)
+        if item and int(item.get("sample_matches", 0)) >= minimum:
+            return item, "format"
+    return {}, "insufficient-history"
+
+
+def _fixture_scope(match):
+    fmt_raw = str(match.get("format_str") or match.get("match_type") or "").casefold()
+    competition = str(
+        (match.get("competition") or {}).get("title")
+        or (match.get("competition") or {}).get("name")
+        or match.get("competition_name")
+        or (match.get("league") or {}).get("name")
+        or (match.get("tournament") or {}).get("name")
+        or ""
+    ).strip()
+    comp_key = competition.casefold()
+    if "odi" in fmt_raw or "one day" in fmt_raw or "50 over" in fmt_raw:
+        if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup", "championship")):
+            return "ODI", competition, "male"
+        gender = str(match.get("gender") or "").casefold()
+        if "female" in gender or "women" in comp_key:
+            gender = "female"
+        return ("ODI", competition, gender or "male") if "international" in comp_key else (None, competition, gender or "male")
+    if "t20" in fmt_raw or "twenty" in fmt_raw or "20 over" in fmt_raw:
+        gender = str(match.get("gender") or "").casefold()
+        if "female" in gender or "women" in comp_key:
+            gender = "female"
+        else:
+            gender = "male"
+        if comp_key in SUPPORTED_LEAGUES:
+            return "T20", competition, gender
+        if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup")):
+            return "T20", competition, gender
+    return None, competition, "male"
+
+
+def _team_name(value):
+    return re.sub(r"\\s+", " ", str(value or "").strip())
+
+
+def _probability(artifact, row):
+    frame = pd.DataFrame([row], columns=CATEGORICAL + DYNAMIC_NUMERIC + PROFILE_NUMERIC)
+    for name in CATEGORICAL:
+        frame[name] = frame[name].fillna("__UNKNOWN__").astype(str)
+    for name in DYNAMIC_NUMERIC + PROFILE_NUMERIC:
+        frame[name] = pd.to_numeric(frame[name], errors="coerce").fillna(-1.0)
+    model = artifact["classifier"]
+    model_features = list(artifact.get("categorical_features", [])) + list(artifact.get("numeric_features", []))
+    # The trained schema order is categorical fields followed by numeric fields.
+    frame = frame.reindex(columns=model_features)
+    raw = float(model.predict_proba(frame)[:, 1][0])
+    calibrator = artifact.get("win_probability_calibrator")
+    if calibrator is not None:
+        raw = float(calibrator.predict_proba(np.log(np.clip(raw, 1e-6, 1-1e-6) / np.clip(1-raw, 1e-6, 1)).reshape(1, 1))[:, 1][0])
+    return float(np.clip(raw, 0.0, 1.0))
+
+
+def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
+                             batting_team, bowling_team, season, toss_decision,
+                             toss_winner, innings, checkpoint, runs, wickets, target=0):
+    checkpoints = T20_CHECKPOINTS if fmt == "T20" else ODI_CHECKPOINTS
+    if int(checkpoint) not in checkpoints:
+        return None
+    total_overs = 20 if fmt == "T20" else 50
+    overs_remaining = max(0.0, total_overs - float(checkpoint))
+    target = float(target or 0)
+    runs_required = max(0.0, target - float(runs)) if int(innings) == 2 and target else 0.0
+    required_rate = (runs_required / overs_remaining) if overs_remaining > 0 and int(innings) == 2 and target else 0.0
+    profiles = artifact["inference_profiles"]
+    base = (fmt, gender, competition)
+    batting_key = _key(*base, batting_team)
+    bowling_key = _key(*base, bowling_team)
+    venue_key = _key(*base, venue)
+    matchup_key = _key(*base, batting_team, bowling_team)
+    comp_key = _key(*base)
+    batting, batting_level = _profile(artifact, "batting", batting_key, comp_key, minimum=8)
+    bowling, bowling_level = _profile(artifact, "bowling", bowling_key, comp_key, minimum=8)
+    venue_profile, venue_level = _profile(artifact, "venue", venue_key, comp_key, minimum=8)
+    matchup, matchup_level = _profile(artifact, "matchup", matchup_key, comp_key, minimum=8)
+    fallback = profiles.get("competition", {}).get(comp_key) or profiles.get("format", {}).get(_key(fmt, gender)) or {}
+    row = {
+        "format": fmt, "gender": gender, "competition": competition,
+        "venue": venue, "batting_team": batting_team, "bowling_team": bowling_team,
+        "season": str(season or datetime.now(timezone.utc).year),
+        "toss_decision": toss_decision or "__UNKNOWN__",
+        "innings": int(innings), "checkpoint": int(checkpoint), "runs": float(runs),
+        "wickets": float(wickets), "run_rate": float(runs) / float(checkpoint) if checkpoint else 0.0,
+        "overs_remaining": overs_remaining, "target": target,
+        "runs_required": runs_required, "required_rate": required_rate,
+        "toss_winner_batting": int(bool(toss_winner and batting_team.casefold() == toss_winner.casefold())),
+    }
+    for name in PROFILE_NUMERIC:
+        row[name] = -1.0
+    for source in (fallback, batting, bowling, venue_profile, matchup):
+        for name in PROFILE_NUMERIC:
+            if name in source:
+                row[name] = float(source[name])
+    if "batting_elo" not in batting:
+        row["batting_elo"] = 1500.0
+    if "bowling_elo" not in bowling:
+        row["bowling_elo"] = 1500.0
+    probability = _probability(artifact, row)
+    result = {
+        "batting_team": batting_team, "bowling_team": bowling_team,
+        "batting_team_probability": round(probability * 100, 2),
+        "bowling_team_probability": round((1 - probability) * 100, 2),
+        "innings": int(innings), "checkpoint": int(checkpoint),
+        "runs": int(runs), "wickets": int(wickets), "target": int(target) if target else None,
+        "required_rate": round(required_rate, 2) if target else None,
+        "confidence": "strong" if min(batting_level != "insufficient-history", bowling_level != "insufficient-history", venue_level != "insufficient-history") else "limited",
+        "history_backoff": {
+            "batting": batting_level, "bowling": bowling_level,
+            "venue": venue_level, "matchup": matchup_level,
+            "sample_matches": {
+                "batting": int(batting.get("sample_matches", 0)),
+                "bowling": int(bowling.get("sample_matches", 0)),
+                "venue": int(venue_profile.get("sample_matches", 0)),
+                "matchup": int(matchup.get("sample_matches", 0)),
+            },
+        },
+        "model": "checkpoint-scenario-v1",
+    }
+    for name, field in (("future_runs_regressor", "expected_remaining_runs"),
+                        ("future_wickets_regressor", "expected_remaining_wickets"),
+                        ("next_checkpoint_runs_regressor", "expected_next_checkpoint_runs"),
+                        ("next_checkpoint_wickets_regressor", "expected_next_checkpoint_wickets")):
+        regressor = artifact.get(name)
+        if regressor is not None:
+            frame = pd.DataFrame([row], columns=CATEGORICAL + DYNAMIC_NUMERIC + PROFILE_NUMERIC)
+            for col in CATEGORICAL:
+                frame[col] = frame[col].fillna("__UNKNOWN__").astype(str)
+            for col in DYNAMIC_NUMERIC + PROFILE_NUMERIC:
+                frame[col] = pd.to_numeric(frame[col], errors="coerce").fillna(-1.0)
+            frame = frame.reindex(columns=list(artifact.get("categorical_features", [])) + list(artifact.get("numeric_features", [])))
+            value = float(regressor.predict(frame)[0])
+            result[field] = round(max(0.0, value), 1)
+    return result
+
+
+def _overs(value):
+    if value is None:
+        return None
+    text = str(value).strip().lower().replace("overs", "").replace("ov", "").strip()
+    match = re.search(r"(\\d+)(?:\\.(\\d+))?", text)
+    if not match:
+        return None
+    whole = int(match.group(1))
+    balls = int(match.group(2) or 0)
+    if balls >= 6:
+        return None
+    return float(whole) + balls / 6.0
+
+
+def _score_parts(value):
+    if isinstance(value, (int, float)):
+        return int(value), None
+    text = str(value or "")
+    match = re.search(r"(\\d+)\\s*/\\s*(\\d+)", text)
+    return (int(match.group(1)), int(match.group(2))) if match else (None, None)
+
+
+def _scorecard_records(match):
+    records = []
+    roots = [match.get("scorecard"), match.get("score"), match.get("live_score"),
+             match.get("current_score"), match.get("innings")]
+    def visit(node, inherited_innings=None):
+        if isinstance(node, list):
+            for item in node:
+                visit(item, inherited_innings)
+            return
+        if not isinstance(node, dict):
+            return
+        innings_value = node.get("innings_number", node.get("inning_number", node.get("innings", node.get("inning", inherited_innings))))
+        if isinstance(innings_value, str):
+            m = re.search(r"(?:innings?\\s*)?(1|2)", innings_value, re.I)
+            innings_value = int(m.group(1)) if m else inherited_innings
+        try:
+            innings_number = int(innings_value) if innings_value is not None else inherited_innings
+        except (TypeError, ValueError):
+            innings_number = inherited_innings
+        team = node.get("batting_team") or node.get("team_name") or node.get("team") or node.get("battingTeam")
+        runs = node.get("runs", node.get("total_runs", node.get("total", node.get("score"))))
+        wickets = node.get("wickets", node.get("wickets_lost", node.get("wkts", node.get("w"))))
+        if isinstance(runs, str):
+            parsed_runs, parsed_wickets = _score_parts(runs)
+            if parsed_runs is not None:
+                runs = parsed_runs
+                if wickets is None:
+                    wickets = parsed_wickets
+        overs = node.get("overs", node.get("overs_completed", node.get("overs_str", node.get("o"))))
+        if runs is not None and wickets is not None and overs is not None and team:
+            try:
+                ov = _overs(overs)
+                if ov is not None:
+                    records.append({
+                        "team": str(team), "runs": int(float(runs)),
+                        "wickets": int(float(wickets)), "overs": ov,
+                        "innings": innings_number,
+                    })
+            except (TypeError, ValueError):
+                pass
+        for key, child in node.items():
+            if isinstance(child, (dict, list)):
+                child_innings = innings_number
+                if key.casefold() in {"1st innings", "innings 1", "first innings"}:
+                    child_innings = 1
+                elif key.casefold() in {"2nd innings", "innings 2", "second innings"}:
+                    child_innings = 2
+                visit(child, child_innings)
+    for root in roots:
+        visit(root)
+    # De-duplicate identical nested scorecard records.
+    unique = {}
+    for row in records:
+        key = (row["team"], row["runs"], row["wickets"], row["overs"], row["innings"])
+        unique[key] = row
+    return list(unique.values())
+
+
+def _actual_toss(match):
+    pred = match.get("ai_prediction") or {}
+    toss = pred.get("actual_toss") or match.get("toss") or {}
+    if not isinstance(toss, dict):
+        return None, None
+    winner = toss.get("winner") or toss.get("toss_winner")
+    decision = str(toss.get("decision") or toss.get("toss_decision") or "").casefold()
+    if decision in {"batting", "bat"}:
+        decision = "bat"
+    elif decision in {"field", "bowling", "bowl"}:
+        decision = "field"
+    else:
+        decision = ""
+    return _team_name(winner), decision
+
+
+def build_match_scenario_payload(match, artifact):
+    fmt, competition, gender = _fixture_scope(match)
+    if not fmt or not competition:
+        return {"status": "unsupported_competition", "message": "Is competition ke liye verified scenario-model coverage nahi hai."}
+    teams = [
+        _team_name((match.get("teama") or {}).get("name")),
+        _team_name((match.get("teamb") or {}).get("name")),
+    ]
+    if not all(teams) or teams[0].casefold() == teams[1].casefold():
+        return {"status": "unavailable", "message": "Team identity resolve nahi hui."}
+    venue_obj = match.get("venue") or {}
+    venue = str(venue_obj.get("name") or venue_obj.get("venue") or "")
+    toss_winner, toss_decision = _actual_toss(match)
+    if not toss_winner or not toss_decision:
+        return {"status": "waiting_for_toss", "message": "Toss confirm hone ke baad scenario precompute hoga."}
+    batting_first = toss_winner if toss_decision == "bat" else (teams[1] if toss_winner.casefold() == teams[0].casefold() else teams[0])
+    bowling_first = teams[1] if batting_first.casefold() == teams[0].casefold() else teams[0]
+    total_overs = 20 if fmt == "T20" else 50
+    checkpoints = T20_CHECKPOINTS if fmt == "T20" else ODI_CHECKPOINTS
+    year = datetime.fromtimestamp(int(match.get("timestamp_start") or 0), timezone.utc).year if match.get("timestamp_start") else datetime.now(timezone.utc).year
+    bands = artifact["inference_profiles"].get("scenario_bands", {})
+    first_scenarios = []
+    for checkpoint in checkpoints:
+        for wickets in range(0, 10):
+            band_key = "competition:" + _key(fmt, gender, competition, 1, checkpoint, wickets)
+            band = bands.get(band_key) or bands.get("format:" + _key(fmt, gender, 1, checkpoint, wickets))
+            if not band:
+                continue
+            for quantile in ("q20", "q50", "q80"):
+                score = int(round(float(band.get("score_" + quantile, 0))))
+                if score < 0:
+                    continue
+                prediction = predict_checkpoint_state(
+                    artifact, fmt=fmt, gender=gender, competition=competition,
+                    venue=venue, batting_team=batting_first, bowling_team=bowling_first,
+                    season=year, toss_decision=toss_decision, toss_winner=toss_winner,
+                    innings=1, checkpoint=checkpoint, runs=score, wickets=wickets,
+                )
+                if prediction:
+                    first_scenarios.append({"quantile": quantile, **prediction})
+    records = _scorecard_records(match)
+    live_state = None
+    for row in records:
+        if row.get("innings") not in (1, 2):
+            continue
+        overs = row["overs"]
+        if abs(overs - round(overs)) > 1e-9:
+            continue
+        checkpoint = int(round(overs))
+        if checkpoint not in checkpoints:
+            continue
+        batting_team = row["team"]
+        bowling_team = teams[1] if batting_team.casefold() == teams[0].casefold() else teams[0]
+        if bowling_team.casefold() == batting_team.casefold():
+            continue
+        target = 0
+        if row["innings"] == 2:
+            first = [x for x in records if x.get("innings") == 1]
+            if first:
+                target = max(first, key=lambda x: x["overs"])["runs"] + 1
+            target = int(match.get("target") or match.get("target_runs") or target or 0)
+        live_state = predict_checkpoint_state(
+            artifact, fmt=fmt, gender=gender, competition=competition,
+            venue=venue, batting_team=batting_team, bowling_team=bowling_team,
+            season=year, toss_decision=toss_decision, toss_winner=toss_winner,
+            innings=row["innings"], checkpoint=checkpoint, runs=row["runs"],
+            wickets=row["wickets"], target=target,
+        )
+        if live_state:
+            break
+    return {
+        "status": "ready" if first_scenarios or live_state else "no_checkpoint_data",
+        "model": "checkpoint-scenario-v1",
+        "format": fmt, "competition": competition,
+        "toss": {"winner": toss_winner, "decision": toss_decision},
+        "first_innings_scenarios": first_scenarios,
+        "live_checkpoint": live_state,
+        "note": "Naya model purane Colab model se alag hai. Live scorecard sirf verified completed-over checkpoint par use hota hai.",
+    }
