@@ -81,6 +81,7 @@ class CricsheetFeatureTests(unittest.TestCase):
         self.assertEqual(summary["bowler_wickets"], 1)
         self.assertEqual(summary["phases"]["powerplay"]["runs"], 5)
         self.assertEqual(summary["phases"]["powerplay"]["legal_balls"], 2)
+        self.assertEqual(summary["extras_by_type"]["wides"], 1)
         self.assertEqual(summary["batters"]["A Batter"]["balls"], 2)
 
     def test_same_day_results_do_not_leak_into_same_day_predictions(self):
@@ -99,6 +100,11 @@ class CricsheetFeatureTests(unittest.TestCase):
         self.assertAlmostEqual(rows[2]["h2h_team1_win_rate_10"], 0.5)
         self.assertAlmostEqual(rows[2]["team1_player_batting_strike_rate_10"], 200.0)
         self.assertAlmostEqual(rows[2]["team1_player_top_batter_runs_10"], 4.0)
+        self.assertAlmostEqual(rows[2]["team1_bat_first_win_rate_10"], 0.5)
+        self.assertIsNone(rows[2]["team1_chase_win_rate_10"])
+        self.assertEqual(rows[2]["team1_days_since_last_match"], 1)
+        self.assertEqual(rows[2]["team1_matches_last_7_days"], 2)
+        self.assertAlmostEqual(rows[2]["team1_partnership_runs_avg_10"], 2.5)
 
     def test_toss_missing_is_not_encoded_as_team_two_won_toss(self):
         item = payload()
