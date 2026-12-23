@@ -335,9 +335,17 @@ def build_chronological_training_rows(matches, k_factor=24.0):
                 "team2": team2,
                 "team1_elo": ratings[(*scope, key1)],
                 "team2_elo": ratings[(*scope, key2)],
-                "toss_winner_team1": (int(match.get("toss_winner") == team1)\n                                      if match.get("toss_winner") in (team1, team2) else None),
+                "toss_winner_team1": (
+                    int(match.get("toss_winner") == team1)
+                    if match.get("toss_winner") in (team1, team2) else None
+                ),
                 "toss_decision": match.get("toss_decision") or "unknown",
-                "h2h_team1_win_rate_10": (\n                    _avg(head_to_head[(fmt, gender, pair)][-10:], "team1_win")\n                    if key1 == pair[0] else\n                    (1.0 - _avg(head_to_head[(fmt, gender, pair)][-10:], "team1_win")\n                     if head_to_head[(fmt, gender, pair)] else None)\n                ),
+                "h2h_team1_win_rate_10": (
+                    _avg(head_to_head[(fmt, gender, pair)][-10:], "team1_win")
+                    if key1 == pair[0] else
+                    (1.0 - _avg(head_to_head[(fmt, gender, pair)][-10:], "team1_win")
+                     if head_to_head[(fmt, gender, pair)] else None)
+                ),
                 "venue_first_innings_runs_avg_10": _avg(venue_history[venue_key][-10:], "first_innings_runs"),
                 "venue_bat_first_win_rate_10": _avg(venue_history[venue_key][-10:], "bat_first_win"),
                 "venue_team1_win_rate_10": _avg(venue_team_history[(*venue_key, key1)][-10:], "win"),
