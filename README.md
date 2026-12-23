@@ -47,3 +47,19 @@ The scheduled refresh creates `data/match_context.json` as a separate sidecar. I
 - **Playing XI:** only an explicit provider field such as `playingXI` / `playing_xi` is passed through. A generic `teamInfo` or squad list is never relabeled as a confirmed XI.
 - **Pitch report and player availability:** only explicit provider-supplied pitch/injury/availability fields are passed through. If the connected fixture providers do not supply them, the sidecar marks them unavailable. No scraping, guessing, or false confirmation is used.
 - **Important:** this is a data/context publication step, not a model upgrade. These fields must not influence prediction probabilities until there is verified coverage, historical training data, a new feature schema, chronological backtesting, calibration review, and a separate approved release.
+
+## Advanced model research (draft only)
+
+The isolated research pipeline is separate from production inference. Its scope is locked in `data/model_scope.json`:
+- International ODI only (no domestic ODI/List A).
+- International T20.
+- Only T20 leagues already recognized by the existing Cricket AI Pro code.
+- Test cricket, T10, The Hundred, new fixture feeds, and new competitions are excluded.
+
+The research feature pipeline derives chronological, as-of-match features from historical ball-by-ball data, including team Elo/form/H2H, venue and toss tendencies, innings-phase scoring and wickets, batting/bowling rates, player contribution summaries, partnerships, extras, chase/defend tendencies, and rest-day workload. Same-day match results are not allowed to leak into another same-day prediction.
+
+The research workflow compares a retrained 11-feature baseline with the advanced CatBoost/LightGBM candidate using an older training period, a separate calibration period, and a later untouched test period. Results are reported by format, gender, and T20 league. Only segments that pass the conservative out-of-sample checks can be recommended for the advanced candidate; unvalidated segments remain on the current production model.
+
+Historical ball-by-ball archives are sourced from **Cricsheet** (https://cricsheet.org/) under the **Open Data Commons Attribution License 1.0 (ODC-BY 1.0)**. Raw archives are downloaded only inside the research workflow; they are not added to the live fixture feed. Current competitions without verified Cricsheet historical coverage are explicitly listed in `data/model_scope.json` and remain on the current production model until a reliable historical source is available.
+
+**Release boundary:** this research workflow does not modify the live prediction path, production model artifacts, fixtures, teams, leagues, providers, website, or scheduler. A candidate is not promoted automatically.
