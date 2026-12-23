@@ -52,10 +52,7 @@
     const bowling = chooseProfile(profiles, 'bowling', key([...base, bowlingTeam]), compKey, formatKey);
     const venueProfile = chooseProfile(profiles, 'venue', key([...base, venue]), compKey, formatKey);
     const matchup = chooseProfile(profiles, 'matchup', key([...base, battingTeam, bowlingTeam]), compKey, formatKey);
-    const compFallback = profiles.competition?.[compKey];
-    const formatFallback = profiles.format?.[formatKey];
-    const fallback = compFallback && Number(compFallback.sample_matches || 0) >= 8 ? compFallback :
-      (formatFallback && Number(formatFallback.sample_matches || 0) >= 8 ? formatFallback : {});
+    const fallback = profiles.competition?.[compKey] || profiles.format?.[formatKey] || {};
     const checkpoint = Number(state.checkpoint), innings = Number(state.innings);
     const runs = Number(state.runs), wickets = Number(state.wickets);
     const oversRemaining = Math.max(0, (fmt === 'ODI' ? 50 : 20) - checkpoint);
