@@ -112,6 +112,50 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(features["team_win_12m"], 1.0)
         self.assertAlmostEqual(features["team_run_rate_3y"], 7.0)
 
+    def test_time_windows_are_strictly_pre_match_and_separate(self):
+        from scripts.cricsheet_features import _time_window_features
+        rows = [
+            {"date": "2021-01-01", "win": 1, "run_rate": 7.0},
+            {"date": "2024-06-01", "win": 0, "run_rate": 5.0},
+            {"date": "2025-01-01", "win": 1, "run_rate": 9.0},
+        ]
+        features = _time_window_features("team", rows, "2025-06-01")
+        self.assertEqual(features["team_matches_12m"], 1)
+        self.assertEqual(features["team_matches_3y"], 2)
+        self.assertEqual(features["team_matches_5y"], 3)
+        self.assertEqual(features["team_win_12m"], 1.0)
+        self.assertAlmostEqual(features["team_run_rate_3y"], 7.0)
+
+    def test_hundred_match_format_is_separate_and_uses_five_ball_sets(self):
+        from scripts.cricsheet_features import extract_match_summary, _team_match_stats
+        innings = []
+        for team in ("London Spirit", "Oval Invincibles"):
+            overs = []
+            for over_number in range(20):
+                overs.append({"over": over_number, "deliveries": [
+                    {"batter": "Batter", "bowler": "Bowler",
+                     "runs": {"batter": 1, "total": 1, "extras": 0}, "extras": {}}
+                    for _ in range(5)
+                ]})
+            innings.append({"team": team, "overs": overs})
+        payload = {
+            "info": {
+                "match_type": "T20", "team_type": "club", "gender": "male",
+                "teams": ["London Spirit", "Oval Invincibles"], "dates": ["2025-08-01"],
+                "event": {"name": "The Hundred"}, "venue": "Lord's",
+                "balls_per_over": 5, "outcome": {"winner": "London Spirit"},
+                "toss": {"winner": "London Spirit", "decision": "bat"}
+            },
+            "innings": innings
+        }
+        summary = extract_match_summary(payload, "hundred-test", "The Hundred", ())
+        self.assertEqual(summary["format"], "THE_HUNDRED")
+        self.assertEqual(summary["balls_per_over"], 5)
+        self.assertEqual(summary["competition"], "The Hundred")
+        stats = _team_match_stats(summary, "London Spirit")
+        self.assertAlmostEqual(stats["run_rate"], 5.0)
+        self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (6, 10, 15, 20))
+
     def test_elo_probability_is_separate_and_directionally_correct(self):
         frame = pd.DataFrame([
             {"batting_elo": 1600, "bowling_elo": 1500},
