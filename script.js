@@ -1934,7 +1934,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
         }
     }
     html += renderScenarioGroup(payload.first_innings_scenarios, "First-innings precomputed scenarios", true);
-    html += renderScenarioGroup(payload.chase_scenarios, "Target-based chase scenarios", false);
+    html += renderScenarioGroup(payload.chase_scenarios, "Target-based chase scenarios" + (payload.target ? " (Target " + payload.target + ")" : ""), false);
     if (!payload.first_innings_scenarios?.length && !payload.chase_scenarios?.length && !payload.live_checkpoint) {
         html += '<p style="margin:7px 0;color:#fbbf24;">Is match ke liye required historical scenario sample abhi available nahi.</p>';
     }
