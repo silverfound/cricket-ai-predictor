@@ -134,7 +134,7 @@ def _fixture_scope(match):
             gender = "female"
         else:
             gender = "male"
-        return ("ODI", competition, gender) if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup", "championship")) else (None, competition, gender)
+        return ("ODI", "International ODI", gender) if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup", "championship")) else (None, competition, gender)
     if "t20" in fmt_raw or "twenty" in fmt_raw or "20 over" in fmt_raw:
         gender = str(match.get("gender") or "").casefold()
         if "female" in gender or "women" in gender or "women" in comp_key:
@@ -148,7 +148,7 @@ def _fixture_scope(match):
             competition = SUPPORTED_LEAGUE_LABELS[league] if league else alias
             return "T20", competition, gender
         if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup")):
-            return "T20I", competition, gender
+            return "T20I", "International T20", gender
     return None, competition, "male"
 
 
