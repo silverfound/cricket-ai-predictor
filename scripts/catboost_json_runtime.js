@@ -93,7 +93,7 @@
     const battingElo = Number(built.numeric.batting_elo ?? 1500), bowlingElo = Number(built.numeric.bowling_elo ?? 1500);
     const elo = 1 / (1 + Math.pow(10, Math.max(-8, Math.min(8, (bowlingElo - battingElo) / 400))));
     return { batting_team_probability: calibrated * 100, bowling_team_probability: (1 - calibrated) * 100,
-      elo_batting_probability: elo * 100, feature_vector: built.vector, history: built.history };
+      elo_batting_probability: elo * 100, batting_elo_points: battingElo, bowling_elo_points: bowlingElo, feature_vector: built.vector, history: built.history };
   }
   const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
