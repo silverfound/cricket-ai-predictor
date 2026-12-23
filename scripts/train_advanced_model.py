@@ -282,18 +282,25 @@ def train_and_evaluate(matches, output_path, report_path):
             and candidate_segment["accuracy"] >= baseline_segment["accuracy"] - 0.02
         )
 
+    scope = json.loads((ROOT / "data" / "model_scope.json").read_text(encoding="utf-8"))
+    all_t20_competitions = set(scope["existing_t20_leagues"])
+    all_t20_competitions.update(
+        scope.get("observed_current_t20_competitions_without_verified_cricsheet_archive", [])
+    )
     selected_routes = {
         "ODI": {"default": "current_production", "gender_overrides": {}},
         "T20I": {"default": "current_production", "gender_overrides": {}},
         "T20_LEAGUE": {
             "default": "current_production",
-            "gender_overrides": {},
-            "competition_overrides": {},
+            "competition_overrides": {
+                competition: "current_production"
+                for competition in sorted(all_t20_competitions)
+            },
         },
     }
-    for fmt, segments in gender_metrics.items():
-        for gender, segment in segments.items():
-            if fmt in selected_routes and is_segment_better(segment):
+    for fmt in ("ODI", "T20I"):
+        for gender, segment in gender_metrics.get(fmt, {}).items():
+            if is_segment_better(segment):
                 selected_routes[fmt]["gender_overrides"][gender] = "advanced_candidate"
     for competition, segment in competition_metrics.items():
         if is_segment_better(segment):
@@ -335,7 +342,7 @@ def train_and_evaluate(matches, output_path, report_path):
         "competition_regressions": competition_regressions,
         "selected_routes": selected_routes,
         "advanced_routes_validated": advanced_routes,
-        "segment_minimum_matches": {"format": 50, "gender": 100, "competition": 100},
+        "segment_minimum_matches": {"format": 50, "gender": 100, "competition": 50},
         "candidate_improved": bool(improved),
         "promotion_ready": False,
         "baseline_feature_count": len(baseline_features),
@@ -347,6 +354,7 @@ def train_and_evaluate(matches, output_path, report_path):
             "Both models use the same train, calibration, and final test matches and are calibrated on the same 2024 period.",
             "The original production model artifacts were not used for test metrics because their historical training cutoff is not documented in the repository; the 11-feature baseline is retrained on the same chronological split to prevent test leakage.",
             "This is an offline research artifact only; it is not connected to production inference.",
+            "For T20 leagues, a competition-specific route takes precedence over any broader format or gender route; unvalidated and uncovered existing competitions remain on the current production model.",
         ],
     }
 
