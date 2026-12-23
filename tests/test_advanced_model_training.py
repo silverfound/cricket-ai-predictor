@@ -5,19 +5,12 @@ import pandas as pd
 from scripts.train_advanced_model import (
     _baseline_frame,
     _metrics,
-    _prepare_candidate_frames,
+    _prepare_frames,
 )
 
 
 class AdvancedTrainingUtilityTests(unittest.TestCase):
-    def test_baseline_frame_maps_unknown_categories_without_changing_values(self):
-        mappings = {
-            "match_type": ["ODI", "T20"],
-            "team1": ["Alpha"],
-            "team2": ["Beta"],
-            "venue": ["Ground A"],
-            "toss_decision": ["bat", "field"],
-        }
+    def test_baseline_frame_rebuilds_exact_eleven_feature_schema(self):
         rows = [{
             "format": "ODI",
             "team1": "New Team",
@@ -31,12 +24,13 @@ class AdvancedTrainingUtilityTests(unittest.TestCase):
             "team2_win_rate_5": 0.6,
             "h2h_team1_win_rate_10": None,
         }]
-        frame = _baseline_frame(rows, mappings)
-        self.assertEqual(str(frame.loc[0, "team1"]), "__UNKNOWN__")
-        self.assertEqual(str(frame.loc[0, "venue"]), "__UNKNOWN__")
+        frame = _baseline_frame(rows)
+        self.assertEqual(frame.loc[0, "team1"], "New Team")
+        self.assertEqual(frame.loc[0, "venue"], "Unknown Ground")
         self.assertEqual(frame.loc[0, "team1_form"], 0.5)
         self.assertEqual(frame.loc[0, "team2_form"], 0.6)
         self.assertEqual(frame.loc[0, "toss_win_team1"], 0)
+        self.assertEqual(len(frame.columns), 11)
 
     def test_lightgbm_encoder_is_fitted_on_train_and_unknowns_become_missing(self):
         frame = pd.DataFrame({
@@ -50,10 +44,10 @@ class AdvancedTrainingUtilityTests(unittest.TestCase):
             "numeric": [1.0, 2.0, 3.0],
         })
         categories = ["format", "gender", "competition", "venue", "team1", "team2", "toss_decision"]
-        _, _, encoder = _prepare_candidate_frames(
+        _, _, encoder = _prepare_frames(
             frame.iloc[:2], list(frame.columns), categories, fit=True
         )
-        _, transformed, _ = _prepare_candidate_frames(
+        _, transformed, _ = _prepare_frames(
             frame, list(frame.columns), categories, encoder=encoder, fit=False
         )
         self.assertEqual(transformed.loc[2, "team1"], -1)
