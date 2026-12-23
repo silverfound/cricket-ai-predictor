@@ -115,12 +115,13 @@ def extract_innings_summary(innings, match_format, balls_per_over=6):
             phase["boundaries"] += int(boundary)
 
             batter_row = result["batters"].setdefault(
-                batter, {"runs": 0, "balls": 0, "fours": 0, "sixes": 0, "dismissals": 0}
+                batter, {"runs": 0, "balls": 0, "fours": 0, "sixes": 0, "dots": 0, "dismissals": 0}
             )
             batter_row["runs"] += batter_runs
             batter_row["balls"] += int(not wides)
             batter_row["fours"] += int(batter_runs == 4)
             batter_row["sixes"] += int(batter_runs == 6)
+            batter_row["dots"] += int(not wides and total_runs == 0)
 
             bowler_row = result["bowlers"].setdefault(
                 bowler, {"runs_conceded": 0, "legal_balls": 0, "dots": 0, "wickets": 0, "boundaries": 0}
@@ -256,6 +257,39 @@ def _team_match_stats(match, team):
     bowl_wickets = sum(x["bowler_wickets"] for x in bowling)
     bowl_dots = sum(x["bowler_dots"] for x in bowling)
     bowl_boundaries = sum(x["bowler_boundaries"] for x in bowling)
+    player_batters = {}
+    for innings in batting:
+        for name, stats in innings["batters"].items():
+            aggregate = player_batters.setdefault(
+                name, {"runs": 0, "balls": 0, "fours": 0, "sixes": 0, "dots": 0}
+            )
+            for key in aggregate:
+                aggregate[key] += stats.get(key, 0)
+    player_bowlers = {}
+    for innings in bowling:
+        for name, stats in innings["bowlers"].items():
+            aggregate = player_bowlers.setdefault(
+                name, {"runs_conceded": 0, "legal_balls": 0, "dots": 0, "wickets": 0, "boundaries": 0}
+            )
+            for key in aggregate:
+                aggregate[key] += stats.get(key, 0)
+
+    batter_runs_total = sum(player["runs"] for player in player_batters.values())
+    batter_balls_total = sum(player["balls"] for player in player_batters.values())
+    batter_boundaries = sum(player["fours"] + player["sixes"] for player in player_batters.values())
+    batter_dots = sum(player["dots"] for player in player_batters.values())
+    batter_strike_rates = [
+        player["runs"] * 100.0 / player["balls"]
+        for player in player_batters.values() if player["balls"] >= 5
+    ]
+    batter_boundary_rates = [
+        (player["fours"] + player["sixes"]) / player["balls"]
+        for player in player_batters.values() if player["balls"] >= 5
+    ]
+    bowler_economies = [
+        player["runs_conceded"] / (player["legal_balls"] / 6)
+        for player in player_bowlers.values() if player["legal_balls"] >= 12
+    ]
     result = {
         "runs": bat_runs,
         "legal_balls": bat_balls,
@@ -265,6 +299,25 @@ def _team_match_stats(match, team):
         "bowling_wickets": bowl_wickets,
         "bowling_dot_rate": bowl_dots / bowl_balls if bowl_balls else None,
         "bowling_boundary_rate": bowl_boundaries / bowl_balls if bowl_balls else None,
+        "player_batting_strike_rate": (
+            batter_runs_total * 100.0 / batter_balls_total if batter_balls_total else None
+        ),
+        "player_batting_boundary_rate": (
+            batter_boundaries / batter_balls_total if batter_balls_total else None
+        ),
+        "player_batting_dot_rate": (
+            batter_dots / batter_balls_total if batter_balls_total else None
+        ),
+        "player_top_batter_runs": max(
+            (player["runs"] for player in player_batters.values()), default=None
+        ),
+        "player_top_batter_strike_rate": max(batter_strike_rates, default=None),
+        "player_top_batter_boundary_rate": max(batter_boundary_rates, default=None),
+        "player_top_bowler_wickets": max(
+            (player["wickets"] for player in player_bowlers.values()), default=None
+        ),
+        "player_top_bowler_economy": min(bowler_economies, default=None),
+        "player_bowling_player_count": len(player_bowlers) or None,
     }
     for phase in PHASE_NAMES:
         phase_rows = [inn["phases"][phase] for inn in batting]
@@ -291,6 +344,11 @@ def _history_features(prefix, rows):
         "bowling_wickets", "bowling_dot_rate", "bowling_boundary_rate",
         "powerplay_run_rate", "middle_run_rate", "death_run_rate",
         "powerplay_wickets", "middle_wickets", "death_wickets",
+        "player_batting_strike_rate", "player_batting_boundary_rate",
+        "player_batting_dot_rate", "player_top_batter_runs",
+        "player_top_batter_strike_rate", "player_top_batter_boundary_rate",
+        "player_top_bowler_wickets", "player_top_bowler_economy",
+        "player_bowling_player_count",
     )
     for key in stat_keys:
         result[f"{prefix}_{key}_10"] = _avg(recent10, key)
