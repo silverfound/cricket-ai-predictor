@@ -33,6 +33,8 @@ Current competitions observed in Cricket AI Pro without verified Cricsheet histo
 
 These competitions remain on the existing production model until a reliable historical source is available. The list is also maintained in `data/model_scope.json`.
 
+The current app's live feed is used for fixtures and scores, but a verified live delivery-by-delivery stream is not currently wired into prediction inference. This research therefore improves pre-match prediction using historical ball-by-ball features; a live over-by-over win-probability model needs a verified live ball-by-ball source before it can be trained and safely evaluated.
+
 Data attribution: Cricsheet (https://cricsheet.org/), Open Data Commons Attribution License 1.0 (ODC-BY 1.0). Raw archives are downloaded only inside the research workflow, not added to the live fixture feed.
 
 ## Feature coverage
