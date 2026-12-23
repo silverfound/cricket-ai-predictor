@@ -20,7 +20,7 @@ except ModuleNotFoundError as exc:
     from cricsheet_features import extract_match_summary, build_chronological_training_rows
 
 ROOT = Path(__file__).resolve().parents[1]
-CHECKPOINTS = {"ODI": (10, 20, 30, 40, 50), "T20I": (6, 10, 15, 20), "T20_LEAGUE": (6, 10, 15, 20)}
+CHECKPOINTS = {"ODI": (10, 20, 30, 40, 50), "T20I": (6, 10, 15, 20), "T20_LEAGUE": (6, 10, 15, 20), "THE_HUNDRED": (6, 10, 15, 20)}
 MAX_WICKETS = 10
 
 
@@ -101,6 +101,7 @@ def build_checkpoint_dataset(matches):
     sources = [
         ("ODI International", scope["formats"]["odi"]["source_archive"], None),
         ("T20 International", scope["formats"]["t20_international"]["source_archive"], None),
+        ("The Hundred", scope["formats"]["the_hundred"]["source_archive"], "The Hundred"),
         *[(name, archive, name) for name, archive in scope["existing_t20_leagues"].items()],
     ]
     match_index = {(m["match_id"], m["date"], tuple(m["teams"]), m["format"], m["competition"]): m for m in matches}
@@ -238,7 +239,7 @@ def build_checkpoint_dataset(matches):
                     cov["checkpoint_states"] += 1
                     overs_remaining = max(0, (50 if fmt == "ODI" else 20) - checkpoint)
                     legal_remaining = max(0, overs_remaining * balls_per_over)
-                    required_rate = ((target - state["runs"]) * 6 / legal_remaining) if is_chase and legal_remaining else 0.0
+                    required_rate = ((target - state["runs"]) * balls_per_over / legal_remaining) if is_chase and legal_remaining else 0.0
                     states.append({
                         "match_id": normalized["match_id"], "date": normalized["date"],
                         "format": fmt, "gender": normalized["gender"],
@@ -246,7 +247,7 @@ def build_checkpoint_dataset(matches):
                         "venue": venue, "batting_team": batting, "bowling_team": bowling,
                         "innings": innings_no, "checkpoint": checkpoint,
                         "runs": state["runs"], "wickets": state["wickets"],
-                        "run_rate": state["runs"] * 6 / max(1, state["legal_balls"]),
+                        "run_rate": state["runs"] * balls_per_over / max(1, state["legal_balls"]),
                         "overs_remaining": overs_remaining,
                         "target": target, "runs_required": max(0, target - state["runs"]) if is_chase else 0,
                         "required_rate": required_rate,
