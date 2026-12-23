@@ -20,7 +20,12 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 from sklearn.preprocessing import OrdinalEncoder
 
-from scripts.cricsheet_features import build_chronological_training_rows
+try:
+    from scripts.cricsheet_features import build_chronological_training_rows
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":
+        raise
+    from cricsheet_features import build_chronological_training_rows
 
 
 ROOT = Path(__file__).resolve().parents[1]
