@@ -82,7 +82,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           RUN_ID=""
-          if gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id' >/tmp/model-run-id.txt 2>/dev/null; then
+          if gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=schedule&status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id' >/tmp/model-run-id.txt 2>/dev/null; then
             RUN_ID="$(cat /tmp/model-run-id.txt)"
           fi
           if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
