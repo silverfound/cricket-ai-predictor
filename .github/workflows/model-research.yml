@@ -7,6 +7,9 @@ on:
       - "scripts/cricsheet_features.py"
       - "scripts/download_cricsheet_training_data.py"
       - "scripts/train_advanced_model.py"
+      - "scripts/checkpoint_scenario_data.py"
+      - "scripts/train_checkpoint_scenarios.py"
+      - "tests/test_checkpoint_scenarios.py"
       - ".github/workflows/model-research.yml"
 
 concurrency:
@@ -18,9 +21,9 @@ permissions:
 
 jobs:
   train-candidate:
-    name: Download scoped history and evaluate candidate
+    name: Download scoped history and evaluate research candidates
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout research branch
         uses: actions/checkout@v4
@@ -35,20 +38,37 @@ jobs:
       - name: Install model runtime
         run: python -m pip install -r requirements.txt
 
+      - name: Test checkpoint extraction and feature integrity
+        run: python -m unittest discover -s tests -p 'test_checkpoint_scenarios.py' -v
+
       - name: Download only in-scope Cricsheet history
         run: |
           python scripts/download_cricsheet_training_data.py \
             --output /tmp/advanced_training_matches.json \
             --report /tmp/advanced_training_coverage.json
 
-      - name: Train and chronologically compare candidate
+      - name: Train and chronologically compare pre-match candidate
         run: |
           python scripts/train_advanced_model.py \
             --input /tmp/advanced_training_matches.json \
             --output /tmp/advanced_model_candidate.joblib \
             --report /tmp/advanced_model_report.json
 
-      - name: Upload research artifacts
+      - name: Build checkpoint states and team coverage matrix
+        run: |
+          python scripts/checkpoint_scenario_data.py \
+            --matches /tmp/advanced_training_matches.json \
+            --states /tmp/checkpoint_states.json \
+            --coverage /tmp/checkpoint_coverage.json
+
+      - name: Train and evaluate checkpoint scenario models
+        run: |
+          python scripts/train_checkpoint_scenarios.py \
+            --input /tmp/checkpoint_states.json \
+            --model /tmp/checkpoint_scenario_candidate.joblib \
+            --report /tmp/checkpoint_scenario_report.json
+
+      - name: Upload isolated research artifacts
         uses: actions/upload-artifact@v4
         with:
           name: advanced-model-research-${{ github.sha }}
@@ -56,5 +76,8 @@ jobs:
             /tmp/advanced_training_coverage.json
             /tmp/advanced_model_report.json
             /tmp/advanced_model_candidate.joblib
+            /tmp/checkpoint_coverage.json
+            /tmp/checkpoint_scenario_report.json
+            /tmp/checkpoint_scenario_candidate.joblib
           if-no-files-found: error
           retention-days: 30
