@@ -131,7 +131,7 @@ Use a modular architecture; do not add every algorithm by default.
 3. Tabular learners: current CatBoost and LightGBM, with carefully versioned feature schemas.
 4. Statistical layer: calibrated logistic / generalized additive or hierarchical models where they provide stable, interpretable signals.
 5. Innings/run model: expected runs and wicket distributions for relevant innings states, if ball-by-ball coverage supports it.
-6. Live state model: separate from pre-match model; only when live event data is adequate.
+6. Checkpoint scenario model: separate from pre-match model; trained from historical innings/scorecard states and queried only at the specified over checkpoints. It does not require a live ball-by-ball event stream.
 7. Ensemble: combine only models that improve out-of-time validation and calibration.
 8. Calibration: probability calibration fitted on a temporally separate calibration period.
 9. Monitoring: data drift, feature drift, calibration drift, missingness, and model performance.
@@ -236,3 +236,51 @@ Cricsheet's official match-data catalogue is a stronger candidate for the missin
 ### Source-selection rule
 
 Use Cricsheet's official JSON archives for International ODI and International T20, plus only the T20 league competitions already represented in Cricket AI Pro's existing feed/archive. Do not ingest every competition in Cricsheet just because it exists there. Preserve the current app's live fixture list and league set. Any existing league without verified historical ball-by-ball coverage must be explicitly marked as limited-coverage; do not pretend its player/phase/venue features are complete. If a league-specific source is later needed, it must be a historical-data-only addition and must not add fixtures or competitions to the app.
+
+
+## 10. Final checkpoint scenario prediction specification (user-approved)
+
+This is the required next model component. It is a **checkpoint-based scenario probability engine**, not a ball-by-ball live predictor.
+
+### Fixed checkpoints
+
+- T20: 6, 10, 15, and 20 completed overs.
+- ODI: 10, 20, 30, 40, and 50 completed overs.
+- No prediction is required after every ball or every over. Do not add extra checkpoints.
+
+### First innings: toss-confirmed batting order
+
+After the toss confirms which team bats first, precompute scenario probabilities for that batting/fielding matchup at every applicable checkpoint. Each scenario is conditioned on the score and wickets at that checkpoint (and relevant context such as format, competition, venue, team strengths, toss, and historical scoring/defending patterns).
+
+For example, at T20 six overs the engine must be able to return a probability for multiple plausible score-and-wicket states (e.g. 50/1, 40/2, 32/3), not just one expected score. The numbers are illustrative states, not fixed thresholds. The output is the probability that each team ultimately wins from that first-innings state; the first-innings batting team's score is not itself a win.
+
+At the 20-over T20 / 50-over ODI first-innings checkpoint, use the completed innings total and wickets to estimate the defending team's win probability before the chase begins.
+
+### Second innings: target-conditioned scenarios
+
+At the innings break, once the actual first-innings total and target are known, calculate a new set of scenario probabilities for the chasing team. Condition these on the actual target, overs remaining, wickets lost/remaining, score at each fixed checkpoint, format, competition, teams, venue, and relevant historical chase/defence context.
+
+For example, a 180-run T20 target must have its own six-, ten-, and fifteen-over score/wicket scenario probabilities. Do not reuse generic chase percentages that ignore the actual target. The final 20-over / 50-over checkpoint resolves to the match result when the innings is complete; do not present a speculative future probability after the result is known.
+
+### Runtime behaviour and data requirement
+
+- Historical delivery-level archives may be used offline to train and validate the scenario distributions/models.
+- **A live ball-by-ball provider is not required.** During a match, the application only needs a reliable scorecard snapshot at the relevant completed-over checkpoint (runs, wickets, overs, and innings/target context).
+- At a checkpoint, look up or infer the matching score/wicket scenario and display the two complementary team win probabilities. Do not run or display a prediction on every delivery.
+- If a checkpoint scorecard is missing, stale, contradictory, or not yet complete, do not guess; keep the prior checkpoint or mark the scenario unavailable until reliable data arrives.
+- Fancy/over-based sections should align with these exact checkpoint overs. This alignment is a product requirement; it is not a claim that the model predicts or guarantees a Fancy-market outcome.
+
+### Training, calibration, and safeguards
+
+- Train on historical innings states from the in-scope competitions only: International ODI, International T20, and T20 leagues already supported by the application. Do not introduce matches, teams, leagues, formats, or providers.
+- Use match-grouped chronological splits so innings/states from the same match cannot leak across train/calibration/test partitions.
+- Evaluate probability quality (log loss, Brier score, calibration) by checkpoint, format, competition, innings, target band, and data coverage. Compare with simple score/required-rate baselines.
+- Prevent impossible states (overs beyond innings length, wickets beyond the legal limit, scores inconsistent with innings rules) and test tie/super-over, rain-shortened/DLS, abandoned, and incomplete-match handling. If a special case is not validated, abstain or retain the existing production prediction rather than fabricate a probability.
+- Keep this engine isolated from the existing pre-match candidate and production model until it passes offline evaluation and the user separately approves integration. No production artifact, inference path, fixture feed, scheduler, website, or Apps Script changes are authorized by this specification.
+
+### Explicitly not part of this requirement
+
+- Ball-by-ball prediction or delivery-by-delivery live event ingestion.
+- Automatic predictions at every over.
+- New live data providers or fixture/competition additions.
+- Replacing the existing pre-match model merely because the scenario engine has been specified.
