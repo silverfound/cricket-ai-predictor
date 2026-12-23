@@ -36,7 +36,7 @@ TARGETS = ["batting_team_won", "future_runs", "future_wickets", "runs_to_next_ch
 
 
 def _prepare(frame):
-    result = frame[CATEGORICAL + NUMERIC].copy()
+    result = frame.reindex(columns=CATEGORICAL + NUMERIC).copy()
     for col in CATEGORICAL:
         result[col] = result[col].fillna("__UNKNOWN__").astype(str)
     for col in NUMERIC:
