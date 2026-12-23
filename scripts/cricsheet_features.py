@@ -60,6 +60,7 @@ def extract_innings_summary(innings, match_format, balls_per_over=6):
         "batting_team": batting_team,
         "runs": 0, "wickets": 0, "legal_balls": 0,
         "extras": 0, "fours": 0, "sixes": 0, "dots": 0,
+        "extras_by_type": {"wides": 0, "noballs": 0, "byes": 0, "legbyes": 0, "penalty": 0},
         "bowler_runs_conceded": 0, "bowler_legal_balls": 0,
         "bowler_dots": 0, "bowler_wickets": 0, "bowler_boundaries": 0,
         "phases": {name: _new_phase() for name in PHASE_NAMES},
@@ -97,6 +98,11 @@ def extract_innings_summary(innings, match_format, balls_per_over=6):
             result["runs"] += total_runs
             result["wickets"] += len(wickets)
             result["extras"] += extras_runs
+            result["extras_by_type"]["wides"] += _int(extras.get("wides"))
+            result["extras_by_type"]["noballs"] += _int(extras.get("noballs", extras.get("no_balls")))
+            result["extras_by_type"]["byes"] += byes
+            result["extras_by_type"]["legbyes"] += legbyes
+            result["extras_by_type"]["penalty"] += penalty
             result["fours"] += int(batter_runs == 4)
             result["sixes"] += int(batter_runs == 6)
             result["dots"] += int(legal and total_runs == 0)
@@ -257,6 +263,21 @@ def _team_match_stats(match, team):
     bowl_wickets = sum(x["bowler_wickets"] for x in bowling)
     bowl_dots = sum(x["bowler_dots"] for x in bowling)
     bowl_boundaries = sum(x["bowler_boundaries"] for x in bowling)
+    partnerships = [
+        partnership
+        for innings in batting
+        for partnership in innings.get("partnerships", [])
+    ]
+    partnership_run_rates = [
+        partnership["runs"] / (partnership["legal_balls"] / 6)
+        for partnership in partnerships if partnership.get("legal_balls", 0) > 0
+    ]
+    extras_by_type = {
+        key: sum(innings["extras_by_type"].get(key, 0) for innings in bowling)
+        for key in ("wides", "noballs", "byes", "legbyes", "penalty")
+    }
+    bowling_overs = bowl_balls / 6 if bowl_balls else 0
+
     player_batters = {}
     for innings in batting:
         for name, stats in innings["batters"].items():
@@ -318,6 +339,25 @@ def _team_match_stats(match, team):
         ),
         "player_top_bowler_economy": min(bowler_economies, default=None),
         "player_bowling_player_count": len(player_bowlers) or None,
+        "partnership_count": len(partnerships) or None,
+        "partnership_runs_avg": _avg(partnerships, "runs"),
+        "partnership_top_runs": max(
+            (partnership["runs"] for partnership in partnerships), default=None
+        ),
+        "partnership_run_rate_avg": mean(partnership_run_rates) if partnership_run_rates else None,
+        "bowling_extras_per_6": (
+            sum(extras_by_type.values()) / bowling_overs if bowling_overs else None
+        ),
+        "bowling_wides_per_6": (
+            extras_by_type["wides"] / bowling_overs if bowling_overs else None
+        ),
+        "bowling_no_balls_per_6": (
+            extras_by_type["noballs"] / bowling_overs if bowling_overs else None
+        ),
+        "bowling_byes_legbyes_per_6": (
+            (extras_by_type["byes"] + extras_by_type["legbyes"]) / bowling_overs
+            if bowling_overs else None
+        ),
     }
     for phase in PHASE_NAMES:
         phase_rows = [inn["phases"][phase] for inn in batting]
@@ -348,7 +388,10 @@ def _history_features(prefix, rows):
         "player_batting_dot_rate", "player_top_batter_runs",
         "player_top_batter_strike_rate", "player_top_batter_boundary_rate",
         "player_top_bowler_wickets", "player_top_bowler_economy",
-        "player_bowling_player_count",
+        "player_bowling_player_count", "partnership_count",
+        "partnership_runs_avg", "partnership_top_runs", "partnership_run_rate_avg",
+        "bowling_extras_per_6", "bowling_wides_per_6",
+        "bowling_no_balls_per_6", "bowling_byes_legbyes_per_6",
     )
     for key in stat_keys:
         result[f"{prefix}_{key}_10"] = _avg(recent10, key)
