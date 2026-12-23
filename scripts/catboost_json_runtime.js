@@ -41,6 +41,28 @@
     if (format && Number(format.sample_matches || 0) >= 8) return { ...format, _profile_source: 'format' };
     return {};
   }
+  function chooseVenueMatchupScenario(profiles, state) {
+    const fmt = String(state.fmt || state.format || '');
+    const gender = String(state.gender || 'male');
+    const competition = String(state.competition || '');
+    const venue = String(state.venue || '');
+    const batting = String(state.batting_team || '');
+    const bowling = String(state.bowling_team || '');
+    const innings = String(Number(state.innings || 1));
+    const checkpoint = String(Number(state.checkpoint || 0));
+    const exactKey = 'exact:' + key([fmt, gender, competition, venue, batting, bowling, innings, checkpoint]);
+    const crossCompetitionKey = 'cross_competition:' + key([fmt, gender, venue, batting, bowling, innings, checkpoint]);
+    const scenarios = profiles?.venue_batting_bowling_scenarios || {};
+    const exact = scenarios[exactKey];
+    if (exact && Number(exact.sample_matches || 0) >= 3) {
+      return { ...exact, _profile_source: 'exact_competition_venue_batting_bowling' };
+    }
+    const crossCompetition = scenarios[crossCompetitionKey];
+    if (crossCompetition && Number(crossCompetition.sample_matches || 0) >= 3) {
+      return { ...crossCompetition, _profile_source: 'venue_batting_bowling_across_competitions' };
+    }
+    return { sample_matches: 0, _profile_source: 'model_only_sparse_scenario' };
+  }
   function checkpointFeatureVector(bundle, state) {
     if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
     const features = bundle.features || {}, profiles = bundle.inference_profiles || {};
@@ -52,6 +74,7 @@
     const bowling = chooseProfile(profiles, 'bowling', key([...base, bowlingTeam]), compKey, formatKey);
     const venueProfile = chooseProfile(profiles, 'venue', key([...base, venue]), compKey, formatKey);
     const matchup = chooseProfile(profiles, 'matchup', key([...base, battingTeam, bowlingTeam]), compKey, formatKey);
+    const scenario = chooseVenueMatchupScenario(profiles, state);
     const fallback = profiles.competition?.[compKey] || profiles.format?.[formatKey] || {};
     const checkpoint = Number(state.checkpoint), innings = Number(state.innings);
     const runs = Number(state.runs), wickets = Number(state.wickets);
@@ -81,7 +104,7 @@
     for (const [name, index] of Object.entries(features.numeric_indices || {})) {
       const value = numeric[name]; vector[index] = Number.isFinite(Number(value)) ? Number(value) : -1;
     }
-    return { vector, numeric, categorical, history: { batting, bowling, venue: venueProfile, matchup } };
+    return { vector, numeric, categorical, history: { batting, bowling, venue: venueProfile, matchup, scenario } };
   }
   function predictCheckpoint(bundle, state) {
     const built = checkpointFeatureVector(bundle, state), raw = predictProbability(bundle.model, built.vector);
@@ -109,13 +132,29 @@
     for (const [name, index] of Object.entries(features.numeric_indices || {})) {
       const value = built.numeric[name]; vector[index] = Number.isFinite(Number(value)) ? Number(value) : -1;
     }
-    const predictedRuns = Math.max(0, predictRaw(projection.model, vector));
-    return { predicted_runs: predictedRuns, feature_vector: vector, history: built.history, innings, target };
+    const modelRuns = Math.max(0, predictRaw(projection.model, vector));
+    const scenario = built.history?.scenario || {};
+    const scenarioSamples = Number(scenario.sample_matches || 0);
+    let scenarioRuns = null;
+    if (innings === 1 && Number.isFinite(Number(scenario.score_q50))) {
+      scenarioRuns = Number(scenario.score_q50);
+    } else if (innings === 2 && target > 0 && Number.isFinite(Number(scenario.target_ratio_q50))) {
+      scenarioRuns = Number(scenario.target_ratio_q50) * target;
+    }
+    // Historical scenario influence grows with the number of completed matches,
+    // but remains capped so the learned model and chase target retain priority.
+    const scenarioWeight = scenarioRuns == null || scenarioSamples < 3
+      ? 0 : Math.min(0.4, scenarioSamples / (scenarioSamples + 20));
+    const predictedRuns = Math.max(0, scenarioWeight * scenarioRuns + (1 - scenarioWeight) * modelRuns);
+    return { predicted_runs: predictedRuns, model_predicted_runs: modelRuns,
+      scenario_historical_median: scenarioRuns, scenario_sample_matches: scenarioSamples,
+      scenario_source: scenario._profile_source || 'model_only_sparse_scenario',
+      scenario_weight: scenarioWeight, feature_vector: vector, history: built.history, innings, target };
   }
   function predictFirstInningsScore(bundle, state) {
     return predictInningsScore(bundle, { ...state, innings: 1, target: 0 });
   }
-  const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint, predictFirstInningsScore, predictInningsScore };
+  const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint, predictFirstInningsScore, predictInningsScore, chooseVenueMatchupScenario };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CatBoostJsonRuntime = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
