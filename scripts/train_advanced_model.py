@@ -122,7 +122,7 @@ def _prepare_frames(frame, feature_columns, categorical_columns, encoder=None, f
     return catboost_frame, lgb_frame, encoder
 
 
-def _train_ensemble(frame, feature_columns, categorical_columns, train_indices, labels):
+def _train_ensemble(frame, feature_columns, categorical_columns, train_indices, labels, iterations=450, depth=6, learning_rate=0.04, num_leaves=31):
     _, _, encoder = _prepare_frames(
         frame.loc[train_indices], feature_columns, categorical_columns, fit=True
     )
@@ -133,14 +133,14 @@ def _train_ensemble(frame, feature_columns, categorical_columns, train_indices, 
     y_train = labels[train_indices]
 
     cat_model = CatBoostClassifier(
-        iterations=450, depth=6, learning_rate=0.04, loss_function="Logloss",
+        iterations=iterations, depth=depth, learning_rate=learning_rate, loss_function="Logloss",
         eval_metric="Logloss", l2_leaf_reg=4, random_seed=42,
         verbose=False, allow_writing_files=False,
     )
     cat_model.fit(x_cat.loc[train_indices], y_train, cat_features=cat_indices)
 
     lgb_model = LGBMClassifier(
-        n_estimators=450, learning_rate=0.035, num_leaves=31,
+        n_estimators=iterations, learning_rate=learning_rate * 0.875, num_leaves=num_leaves,
         max_depth=-1, subsample=0.85, colsample_bytree=0.85,
         reg_lambda=2.0, random_state=42, verbosity=-1,
     )
