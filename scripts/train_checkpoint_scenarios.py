@@ -151,6 +151,47 @@ def _build_inference_profiles(frame):
     band_frame = frame.copy()
     band_frame["runs"] = pd.to_numeric(band_frame["runs"], errors="coerce")
     band_frame["target"] = pd.to_numeric(band_frame["target"], errors="coerce")
+    # Explicit venue + batting team + bowling opponent + innings + checkpoint
+    # profiles. Competition-specific cells are preferred; cross-competition
+    # cells are a controlled fallback for sparse competitions.
+    scenario_profiles = {}
+    scenario_groupings = [
+        (["format", "gender", "competition", "venue", "batting_team", "bowling_team", "innings", "checkpoint"], "exact"),
+        (["format", "gender", "venue", "batting_team", "bowling_team", "innings", "checkpoint"], "cross_competition"),
+    ]
+    for columns, level in scenario_groupings:
+        for key, group in band_frame.groupby(columns, dropna=False, sort=False):
+            key = key if isinstance(key, tuple) else (key,)
+            parts = []
+            for column, value in zip(columns, key):
+                if pd.isna(value):
+                    parts.append("__UNKNOWN__")
+                elif column in {"innings", "checkpoint"}:
+                    parts.append(str(int(value)))
+                else:
+                    parts.append(str(value))
+            unique_matches = int(group["match_id"].nunique())
+            if unique_matches < 3:
+                continue
+            runs = group["runs"].dropna()
+            if runs.empty:
+                continue
+            record = {
+                "sample_matches": unique_matches,
+                "score_q20": float(runs.quantile(0.20)),
+                "score_q50": float(runs.quantile(0.50)),
+                "score_q80": float(runs.quantile(0.80)),
+            }
+            chase = group.loc[(group["innings"] == 2) & (group["target"] > 0)]
+            ratios = (chase["runs"] / chase["target"]).replace([np.inf, -np.inf], np.nan).dropna()
+            if not ratios.empty:
+                record.update({
+                    "target_ratio_q20": float(ratios.quantile(0.20)),
+                    "target_ratio_q50": float(ratios.quantile(0.50)),
+                    "target_ratio_q80": float(ratios.quantile(0.80)),
+                })
+            scenario_profiles[f"{level}:" + "|".join(parts)] = record
+
     band_groups = [
         (["format", "gender", "competition", "innings", "checkpoint", "wickets"], "competition"),
         (["format", "gender", "innings", "checkpoint", "wickets"], "format"),
@@ -197,7 +238,9 @@ def _build_inference_profiles(frame):
         "competition": make_map(["format", "gender", "competition"], competition_fields, mode="median"),
         "format": make_map(["format", "gender"], competition_fields, mode="median"),
         "scenario_bands": scenario_bands,
-        "profile_schema_version": 1,
+        "venue_batting_bowling_scenarios": scenario_profiles,
+        "scenario_profile_schema_version": 1,
+        "profile_schema_version": 2,
         "profile_fields": numeric_profile_fields,
     }
 
