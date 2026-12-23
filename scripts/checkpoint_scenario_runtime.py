@@ -271,14 +271,11 @@ def _score_parts(value):
 def _scorecard_records(match):
     records = []
     roots = [match.get("scorecard"), match.get("score"), match.get("live_score"),
-             match.get("current_score"), match.get("innings")]
+             match.get("current_score")]
     def visit(node, inherited_innings=None):
         if isinstance(node, list):
-            for index, item in enumerate(node):
-                inferred = inherited_innings
-                if inferred is None and index < 2:
-                    inferred = index + 1
-                visit(item, inferred)
+            for item in node:
+                visit(item, inherited_innings)
             return
         if not isinstance(node, dict):
             return
@@ -332,6 +329,12 @@ def _scorecard_records(match):
                     visit(child, child_innings)
     for root in roots:
         visit(root)
+    innings_root = match.get("innings")
+    if isinstance(innings_root, list):
+        for index, item in enumerate(innings_root):
+            visit(item, index + 1 if index < 2 else None)
+    else:
+        visit(innings_root)
     # De-duplicate identical nested scorecard records.
     unique = {}
     for row in records:
