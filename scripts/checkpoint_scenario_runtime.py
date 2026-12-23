@@ -23,13 +23,22 @@ except ModuleNotFoundError as exc:
 
 T20_CHECKPOINTS = (6, 10, 15, 20)
 ODI_CHECKPOINTS = (10, 20, 30, 40, 50)
-SUPPORTED_LEAGUES = {
-    "big bash league", "women's big bash league", "bangladesh premier league",
-    "caribbean premier league", "women's caribbean premier league",
-    "indian premier league", "international league t20", "lanka premier league",
-    "major league cricket", "nepal premier league", "pakistan super league",
-    "sa20", "women's premier league",
+SUPPORTED_LEAGUE_LABELS = {
+    "big bash league": "Big Bash League",
+    "women's big bash league": "Women's Big Bash League",
+    "bangladesh premier league": "Bangladesh Premier League",
+    "caribbean premier league": "Caribbean Premier League",
+    "women's caribbean premier league": "Women's Caribbean Premier League",
+    "indian premier league": "Indian Premier League",
+    "international league t20": "International League T20",
+    "lanka premier league": "Lanka Premier League",
+    "major league cricket": "Major League Cricket",
+    "nepal premier league": "Nepal Premier League",
+    "pakistan super league": "Pakistan Super League",
+    "sa20": "SA20",
+    "women's premier league": "Women's Premier League",
 }
+SUPPORTED_LEAGUES = set(SUPPORTED_LEAGUE_LABELS)
 PROFILE_NUMERIC = [
     "batting_elo", "bowling_elo", "batting_recent_win_rate_5",
     "batting_recent_win_rate_10", "batting_recent_runs_10",
@@ -115,7 +124,7 @@ def _fixture_scope(match):
             gender = "male"
         league = next((name for name in SUPPORTED_LEAGUES if name in comp_key), None)
         if league:
-            competition = next((name.title() if name != "sa20" else "SA20" for name in SUPPORTED_LEAGUES if name == league), competition)
+            competition = SUPPORTED_LEAGUE_LABELS[league]
             return "T20", competition, gender
         if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup")):
             return "T20", competition, gender
