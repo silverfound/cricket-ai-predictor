@@ -190,10 +190,20 @@ def build_checkpoint_dataset(matches):
                               if context.get("h2h_team1_win_rate_10") is not None else None)
                     ),
                 }
-                for checkpoint in CHECKPOINTS[fmt]:
+                for checkpoint_index, checkpoint in enumerate(CHECKPOINTS[fmt]):
                     state = snapshots.get(checkpoint)
                     if not state:
                         continue
+                    next_checkpoint = (
+                        CHECKPOINTS[fmt][checkpoint_index + 1]
+                        if checkpoint_index + 1 < len(CHECKPOINTS[fmt]) else None
+                    )
+                    next_state = snapshots.get(next_checkpoint) if next_checkpoint is not None else None
+                    next_runs_total = int(next_state["runs"]) if next_state else final_runs
+                    next_wickets_total = int(next_state["wickets"]) if next_state else final_wickets
+                    next_overs_value = int(next_checkpoint) if next_state else (
+                        final_balls // max(1, balls_per_over)
+                    )
                     cov["checkpoint_states"] += 1
                     overs_remaining = max(0, (50 if fmt == "ODI" else 20) - checkpoint)
                     legal_remaining = max(0, overs_remaining * balls_per_over)
@@ -211,6 +221,12 @@ def build_checkpoint_dataset(matches):
                         "required_rate": required_rate,
                         "toss_winner_batting": int(toss_winner == batting) if toss_winner in teams else -1,
                         "toss_decision": toss_decision,
+                        "next_checkpoint_runs": next_runs_total,
+                        "next_checkpoint_wickets": next_wickets_total,
+                        "next_checkpoint_overs": next_overs_value,
+                        "runs_to_next_checkpoint": max(0, next_runs_total - state["runs"]),
+                        "wickets_to_next_checkpoint": max(0, next_wickets_total - state["wickets"]),
+                        "next_checkpoint_is_terminal": int(next_state is None),
                         "final_innings_runs": final_runs, "final_innings_wickets": final_wickets,
                         "final_innings_legal_balls": final_balls,
                         "batting_team_won": batting_won,
