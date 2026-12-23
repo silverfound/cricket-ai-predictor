@@ -25,7 +25,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Validate source syntax, tests, and immutable model artifacts
         run: |
-          python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/audit_prediction_models.py scripts/enrich_match_context.py scripts/cricsheet_features.py scripts/download_cricsheet_training_data.py scripts/train_advanced_model.py
+          python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/enrich_match_context.py scripts/checkpoint_scenario_runtime.py scripts/train_checkpoint_scenarios.py scripts/cricsheet_features.py scripts/download_cricsheet_training_data.py scripts/train_advanced_model.py
           python -m unittest discover -s tests -v
           python scripts/audit_t10_data.py
           python scripts/audit_free_ball_data.py
@@ -64,11 +64,25 @@ jobs:
           key: match-context-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             match-context-
+      - name: Download latest separately trained checkpoint model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id')"
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "No successful checkpoint-model training run is available; refusing to publish an incomplete model snapshot."
+            exit 1
+          fi
+          mkdir -p /tmp/checkpoint-runtime
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
+          test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
+
       - name: Fetch all allowed provider pages and compute prediction snapshots
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           CRICKETDATA_API_KEY: ${{ secrets.CRICKETDATA_API_KEY }}
           SECONDARY_API_KEY: ${{ secrets.SECONDARY_API_KEY }}
+          CHECKPOINT_MODEL_PATH: /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
         run: python scripts/update_matches.py
       - name: Build optional match context (weather and explicit provider fields)
         run: python scripts/enrich_match_context.py
