@@ -225,10 +225,13 @@ def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
     validation = artifact.get("validation_summary") or {}
     validation_key = f"{fmt}|{competition}|innings{int(innings)}|over{int(checkpoint)}"
     validation_metrics = (validation.get("competition_checkpoint_segments") or {}).get(validation_key)
+    validation_scope = "competition/checkpoint" if validation_metrics is not None else "format/checkpoint"
     if validation_metrics is None:
         validation_metrics = (validation.get("checkpoint_segments") or {}).get(
             f"{fmt}|innings{int(innings)}|over{int(checkpoint)}"
         )
+    if validation_metrics is None:
+        validation_scope = "not enough historical test samples"
     result = {
         "batting_team": batting_team, "bowling_team": bowling_team,
         "batting_team_elo": round(batting_elo, 1),
@@ -236,6 +239,7 @@ def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
         "elo_batting_probability": round(elo_probability * 100, 2),
         "elo_bowling_probability": round((1 - elo_probability) * 100, 2),
         "validation_metrics": validation_metrics,
+        "validation_scope": validation_scope,
         "batting_team_probability": round(probability * 100, 2),
         "bowling_team_probability": round((1 - probability) * 100, 2),
         "innings": int(innings), "checkpoint": int(checkpoint),
