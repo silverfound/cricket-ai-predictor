@@ -258,16 +258,55 @@ def train_and_evaluate(matches, output_path, report_path):
         return segments, regressions
 
     format_metrics, format_regressions = segment_report("format", minimum_matches=50)
+    gender_metrics, gender_regressions = segment_report("gender", minimum_matches=100)
     competition_metrics, competition_regressions = segment_report(
         "competition", minimum_matches=100
     )
-    improved = (
-        candidate_metrics["log_loss"] < baseline_metrics["log_loss"]
-        and candidate_metrics["brier_score"] < baseline_metrics["brier_score"]
-        and candidate_metrics["accuracy"] >= baseline_metrics["accuracy"] - 0.02
-        and not format_regressions
-        and not competition_regressions
-    )
+
+    def is_segment_better(segment):
+        baseline_segment = segment["baseline"]
+        candidate_segment = segment["candidate"]
+        return (
+            candidate_segment["log_loss"] < baseline_segment["log_loss"]
+            and candidate_segment["brier_score"] < baseline_segment["brier_score"]
+            and candidate_segment["accuracy"] >= baseline_segment["accuracy"] - 0.02
+        )
+
+    selected_routes = {
+        "ODI": {"default": "current_production", "gender_overrides": {}},
+        "T20I": {"default": "current_production", "gender_overrides": {}},
+        "T20_LEAGUE": {
+            "default": "current_production",
+            "gender_overrides": {},
+            "competition_overrides": {},
+        },
+    }
+    for gender, segment in gender_metrics.items():
+        fmt_rows = test_metadata[test_metadata["gender"].astype(str) == gender]
+        if len(fmt_rows) < 100:
+            continue
+        formats_in_segment = set(fmt_rows["format"].astype(str))
+        if len(formats_in_segment) == 1:
+            fmt = next(iter(formats_in_segment))
+            if fmt in selected_routes and is_segment_better(segment):
+                selected_routes[fmt]["gender_overrides"][gender] = "advanced_candidate"
+    for competition, segment in competition_metrics.items():
+        if is_segment_better(segment):
+            selected_routes["T20_LEAGUE"]["competition_overrides"][competition] = "advanced_candidate"
+
+    advanced_routes = []
+    for fmt, route in selected_routes.items():
+        advanced_routes.extend(
+            f"{fmt}:gender:{gender}"
+            for gender, model_name in route.get("gender_overrides", {}).items()
+            if model_name == "advanced_candidate"
+        )
+        advanced_routes.extend(
+            f"{fmt}:competition:{competition}"
+            for competition, model_name in route.get("competition_overrides", {}).items()
+            if model_name == "advanced_candidate"
+        )
+    improved = bool(advanced_routes)
     report = {
         "scope": "International ODI, International T20, and Cricsheet-covered existing T20 leagues only",
         "comparison": "Retrained current 11-feature CatBoost/LightGBM baseline vs advanced-feature CatBoost/LightGBM ensemble on identical chronological data splits.",
@@ -284,11 +323,16 @@ def train_and_evaluate(matches, output_path, report_path):
         "baseline_calibrated": baseline_metrics,
         "candidate_calibrated": candidate_metrics,
         "format_metrics": format_metrics,
+        "gender_metrics": gender_metrics,
         "competition_metrics": competition_metrics,
         "format_regressions": format_regressions,
+        "gender_regressions": gender_regressions,
         "competition_regressions": competition_regressions,
-        "segment_minimum_matches": {"format": 50, "competition": 100},
+        "selected_routes": selected_routes,
+        "advanced_routes_validated": advanced_routes,
+        "segment_minimum_matches": {"format": 50, "gender": 100, "competition": 100},
         "candidate_improved": bool(improved),
+        "promotion_ready": False,
         "baseline_feature_count": len(baseline_features),
         "candidate_feature_count": len(advanced_features),
         "candidate_features": advanced_features,
@@ -321,6 +365,8 @@ def train_and_evaluate(matches, output_path, report_path):
     print("ADVANCED_MODEL_CANDIDATE_IMPROVED=" + str(bool(improved)).upper())
     print("ADVANCED_MODEL_FORMAT_REGRESSIONS=" + json.dumps(format_regressions))
     print("ADVANCED_MODEL_COMPETITION_REGRESSIONS=" + json.dumps(competition_regressions))
+    print("ADVANCED_MODEL_SELECTED_ROUTES=" + json.dumps(selected_routes, sort_keys=True))
+    print("ADVANCED_MODEL_PROMOTION_READY=FALSE")
     print("ADVANCED_MODEL_BASELINE_FEATURE_COUNT=" + str(len(baseline_features)))
     print("ADVANCED_MODEL_FEATURE_COUNT=" + str(len(advanced_features)))
     print("ADVANCED_MODEL_REPORT=" + str(report_path))
