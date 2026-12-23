@@ -11,10 +11,7 @@ on:
       - "scripts/download_cricsheet_training_data.py"
       - "scripts/checkpoint_scenario_data.py"
       - "scripts/train_checkpoint_scenarios.py"
-      - "scripts/checkpoint_scenario_runtime.py"
       - "tests/test_checkpoint_scenarios.py"
-      - "tests/test_checkpoint_runtime.py"
-      - ".github/workflows/model-research.yml"
 
 concurrency:
   group: advanced-model-research-${{ github.event.pull_request.number || github.ref }}
