@@ -1,4 +1,4 @@
-/* Dependency-free evaluator for numerical-only CatBoost JSON models. */
+/* Numerical-only CatBoost JSON inference for the APK browser runtime. */
 (function (root) {
   'use strict';
   function sigmoid(value) {
@@ -7,8 +7,8 @@
   }
   function validate(model) {
     if (!model || !Array.isArray(model.oblivious_trees) || !model.features_info) throw new TypeError('Invalid CatBoost JSON model');
-    const features = model.features_info;
-    if ((features.categorical_features || []).length || (features.ctrs || []).length) throw new Error('Browser runtime accepts numerical-only CatBoost models');
+    const info = model.features_info;
+    if ((info.categorical_features || []).length || (info.ctrs || []).length) throw new Error('Browser runtime accepts numerical-only CatBoost models');
     for (const tree of model.oblivious_trees) for (const split of (tree.splits || [])) {
       if (split.split_type !== 'FloatFeature' || !Number.isInteger(split.float_feature_index)) throw new Error('Unsupported CatBoost split; numerical FloatFeature required');
     }
@@ -20,8 +20,8 @@
     for (const tree of model.oblivious_trees) {
       const splits = tree.splits || []; let leafIndex = 0;
       for (let i = 0; i < splits.length; i += 1) {
-        const split = splits[i]; const value = Number(featureValues[split.float_feature_index]);
-        if (Number.isFinite(value) && value > Number(split.border)) leafIndex |= (1 << i);
+        const split = splits[i], value = Number(featureValues[split.float_feature_index]);
+        if (Number.isFinite(value) && value > Number(split.border)) leafIndex |= 1 << i;
       }
       const leaf = tree.leaf_values && tree.leaf_values[leafIndex];
       if (!Number.isFinite(Number(leaf))) throw new Error('CatBoost leaf value is missing');
@@ -30,8 +30,69 @@
     const sb = model.scale_and_bias || [1, [0]];
     return sum * Number(sb[0] ?? 1) + Number((sb[1] || [0])[0] ?? 0);
   }
-  function predictProbability(model, featureValues) { return sigmoid(predictRaw(model, featureValues)); }
-  const api = { validate, predictRaw, predictProbability, sigmoid };
+  function predictProbability(model, values) { return sigmoid(predictRaw(model, values)); }
+  function key(parts) { return parts.map(v => v == null || v === '' ? '__UNKNOWN__' : String(v)).join('|'); }
+  function chooseProfile(profiles, group, exactKey, compKey, formatKey) {
+    const exact = profiles?.[group]?.[exactKey];
+    if (exact && Number(exact.sample_matches || 0) >= 8) return exact;
+    const comp = profiles?.competition?.[compKey];
+    if (comp && Number(comp.sample_matches || 0) >= 8) return comp;
+    const format = profiles?.format?.[formatKey];
+    if (format && Number(format.sample_matches || 0) >= 8) return format;
+    return {};
+  }
+  function checkpointFeatureVector(bundle, state) {
+    if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
+    const features = bundle.features || {}, profiles = bundle.inference_profiles || {};
+    const fmt = String(state.fmt || state.format || ''), gender = String(state.gender || 'male');
+    const competition = String(state.competition || ''), battingTeam = String(state.batting_team || '');
+    const bowlingTeam = String(state.bowling_team || ''), venue = String(state.venue || '');
+    const base = [fmt, gender, competition], compKey = key(base), formatKey = key([fmt, gender]);
+    const batting = chooseProfile(profiles, 'batting', key([...base, battingTeam]), compKey, formatKey);
+    const bowling = chooseProfile(profiles, 'bowling', key([...base, bowlingTeam]), compKey, formatKey);
+    const venueProfile = chooseProfile(profiles, 'venue', key([...base, venue]), compKey, formatKey);
+    const matchup = chooseProfile(profiles, 'matchup', key([...base, battingTeam, bowlingTeam]), compKey, formatKey);
+    const fallback = profiles.competition?.[compKey] || profiles.format?.[formatKey] || {};
+    const checkpoint = Number(state.checkpoint), innings = Number(state.innings);
+    const runs = Number(state.runs), wickets = Number(state.wickets);
+    const oversRemaining = Math.max(0, (fmt === 'ODI' ? 50 : 20) - checkpoint);
+    const target = innings === 2 && Number(state.target) > 0 ? Number(state.target) : -1;
+    const runsRequired = innings === 2 && target > 0 ? Math.max(0, target - runs) : -1;
+    const requiredRate = innings === 2 && target > 0 && oversRemaining > 0 ? runsRequired / oversRemaining : -1;
+    const numeric = {
+      innings, checkpoint, runs, wickets, run_rate: checkpoint > 0 ? runs / checkpoint : 0,
+      overs_remaining: oversRemaining, target, runs_required: runsRequired, required_rate: requiredRate,
+      toss_winner_batting: state.toss_winner && battingTeam.toLowerCase() === String(state.toss_winner).toLowerCase() ? 1 : 0
+    };
+    for (const source of [fallback, batting, bowling, venueProfile, matchup]) {
+      for (const [name, value] of Object.entries(source || {})) if (name !== 'sample_matches' && Number.isFinite(Number(value))) numeric[name] = Number(value);
+    }
+    if (batting.batting_elo == null) numeric.batting_elo = 1500;
+    if (bowling.bowling_elo == null) numeric.bowling_elo = 1500;
+    const vector = new Array(Number(features.count || 0)).fill(0);
+    const categorical = {
+      format: fmt, gender, competition, venue, batting_team: battingTeam, bowling_team: bowlingTeam,
+      season: String(state.season || new Date().getUTCFullYear()), toss_decision: String(state.toss_decision || '__UNKNOWN__')
+    };
+    for (const [name, value] of Object.entries(categorical)) {
+      const map = features.categorical_indices?.[name] || {}, index = map[value] ?? map.__UNKNOWN__;
+      if (Number.isInteger(index)) vector[index] = 1;
+    }
+    for (const [name, index] of Object.entries(features.numeric_indices || {})) {
+      const value = numeric[name]; vector[index] = Number.isFinite(Number(value)) ? Number(value) : -1;
+    }
+    return { vector, numeric, categorical, history: { batting, bowling, venue: venueProfile, matchup } };
+  }
+  function predictCheckpoint(bundle, state) {
+    const built = checkpointFeatureVector(bundle, state), raw = predictProbability(bundle.model, built.vector);
+    const calibration = bundle.calibrator, clipped = Math.max(1e-6, Math.min(1 - 1e-6, raw));
+    const calibrated = calibration ? sigmoid(Number(calibration.coefficient) * Math.log(clipped / (1 - clipped)) + Number(calibration.intercept)) : raw;
+    const battingElo = Number(built.numeric.batting_elo ?? 1500), bowlingElo = Number(built.numeric.bowling_elo ?? 1500);
+    const elo = 1 / (1 + Math.pow(10, Math.max(-8, Math.min(8, (bowlingElo - battingElo) / 400))));
+    return { batting_team_probability: calibrated * 100, bowling_team_probability: (1 - calibrated) * 100,
+      elo_batting_probability: elo * 100, feature_vector: built.vector, history: built.history };
+  }
+  const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CatBoostJsonRuntime = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
