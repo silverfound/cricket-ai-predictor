@@ -3,7 +3,7 @@ import unittest
 import pandas as pd
 
 from scripts.checkpoint_scenario_data import _raw_innings_snapshots, CHECKPOINTS
-from scripts.train_checkpoint_scenarios import _prepare, _metrics
+from scripts.train_checkpoint_scenarios import _prepare, _metrics, _elo_win_probability
 
 
 class CheckpointScenarioDataTests(unittest.TestCase):
@@ -53,6 +53,16 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(prepared.loc[0, "checkpoint"], 6)
         self.assertEqual(prepared.loc[0, "batting_team"], "Perth Scorchers")
         self.assertEqual(prepared.loc[0, "batting_recent_runs_10"], -1.0)
+
+    def test_elo_probability_is_separate_and_directionally_correct(self):
+        frame = pd.DataFrame([
+            {"batting_elo": 1600, "bowling_elo": 1500},
+            {"batting_elo": 1500, "bowling_elo": 1600},
+        ])
+        probabilities = _elo_win_probability(frame)
+        self.assertGreater(probabilities[0], 0.5)
+        self.assertLess(probabilities[1], 0.5)
+        self.assertAlmostEqual(probabilities[0] + probabilities[1], 1.0, places=6)
 
     def test_metrics_report_probability_quality(self):
         result = _metrics([0, 1], [0.1, 0.9])
