@@ -1531,6 +1531,10 @@ const popupHTML = `
         <div id="prediction-model-note" style="font-size:11px; line-height:1.45; color:#94a3b8; margin:0 0 14px 0;">
             Model estimate uses team identity, format, venue, Elo ratings, recent team form, head-to-head and toss inputs. It does not use confirmed playing XI, player availability, pitch or weather. Probabilities are estimates and are not calibrated guarantees.
         </div>
+        <div id="checkpoint-scenario-area" style="display:block; margin:0 0 15px 0; padding:11px; border-radius:8px; border:1px solid #7c3aed; background:#171329; color:#e2e8f0; font-size:12px;">
+            <b style="color:#c4b5fd;">🧠 New AI Scenario Model</b>
+            <p style="margin:6px 0 0;color:#94a3b8;">Separate model — waiting for match context.</p>
+        </div>
         
         <label style="color:#94a3b8; font-size:14px;">Toss Winner:</label>
         <select id="toss-winner" style="width:100%; padding:8px; margin-bottom:10px; background:#0f172a; color:white; border:1px solid #334155; border-radius:6px;"><option value="">Select actual toss winner</option></select>
@@ -1821,6 +1825,87 @@ function renderMatches(matches) {
 }
 
 // ==========================================
+// SEPARATE CHECKPOINT SCENARIO MODEL PANEL
+// ==========================================
+function escapeScenarioText(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+}
+
+function renderCheckpointScenarioPanel(match, team1, team2) {
+    const root = document.getElementById("checkpoint-scenario-area");
+    if (!root) return;
+    const payload = match?.checkpoint_ai_prediction;
+    const title = '<b style="color:#c4b5fd;">🧠 New AI Scenario Model</b>';
+    if (!payload) {
+        root.innerHTML = title + '<p style="margin:6px 0 0;color:#94a3b8;">Naya model ka snapshot abhi available nahi.</p>';
+        return;
+    }
+    if (payload.status === "unsupported_competition") {
+        root.innerHTML = title + '<p style="margin:6px 0 0;color:#fbbf24;">' + escapeScenarioText(payload.message || "Is competition ke liye verified history available nahi.") + '</p>';
+        return;
+    }
+    if (payload.status === "waiting_for_toss") {
+        root.innerHTML = title + '<p style="margin:6px 0 0;color:#94a3b8;">' + escapeScenarioText(payload.message || "Toss confirm hone ka intezar hai.") + '</p>';
+        return;
+    }
+
+    const renderScenarioGroup = (scenarios, heading, openFirst) => {
+        if (!Array.isArray(scenarios) || !scenarios.length) return "";
+        const checkpoints = [...new Set(scenarios.map(item => Number(item.checkpoint)))].sort((a, b) => a - b);
+        return '<div style="margin-top:10px;"><b style="color:#e9d5ff;">' + heading + '</b>' +
+            checkpoints.map((checkpoint, index) => {
+                const rows = scenarios.filter(item => Number(item.checkpoint) === checkpoint);
+                const wickets = [...new Set(rows.map(item => Number(item.wickets)))].sort((a, b) => a - b);
+                const body = wickets.map(wicket => {
+                    const cells = ["q20", "q50", "q80"].map(q => {
+                        const item = rows.find(x => Number(x.wickets) === wicket && x.quantile === q);
+                        if (!item) return '<td style="padding:4px;color:#64748b;">—</td>';
+                        return '<td style="padding:4px;white-space:nowrap;">' +
+                            escapeScenarioText(item.runs) + ' / ' +
+                            escapeScenarioText(item.batting_team_probability) + '%</td>';
+                    }).join("");
+                    return '<tr style="border-top:1px solid #334155;"><td style="padding:4px;">' + wicket + '</td>' + cells + '</tr>';
+                }).join("");
+                return '<details ' + (openFirst && index === 0 ? "open" : "") +
+                    ' style="margin-top:6px;background:#0f172a;border-radius:6px;padding:6px;">' +
+                    '<summary style="cursor:pointer;color:#cbd5e1;">' + checkpoint + ' overs checkpoint</summary>' +
+                    '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;margin-top:6px;">' +
+                    '<thead><tr style="color:#94a3b8;"><th style="text-align:left;padding:4px;">Wkts</th><th>Q20 runs / win%</th><th>Q50</th><th>Q80</th></tr></thead>' +
+                    '<tbody>' + body + '</tbody></table></div></details>';
+            }).join("") + '</div>';
+    };
+
+    let html = title +
+        '<p style="margin:5px 0;color:#94a3b8;font-size:10px;">Separate from the existing Colab-trained model. Research candidate; probabilities are estimates.</p>';
+    if (payload.live_checkpoint) {
+        const live = payload.live_checkpoint;
+        html += '<div style="margin-top:8px;padding:8px;border:1px solid #7c3aed;border-radius:6px;background:#21183a;">' +
+            '<b style="color:#c4b5fd;">Live completed-over checkpoint</b>' +
+            '<p style="margin:5px 0;">' + escapeScenarioText(live.batting_team) + ' ' +
+            escapeScenarioText(live.runs) + '/' + escapeScenarioText(live.wickets) +
+            ' after ' + escapeScenarioText(live.checkpoint) + ' overs' +
+            (live.target ? ' | Target ' + escapeScenarioText(live.target) : '') + '</p>' +
+            '<div style="display:flex;justify-content:space-between;gap:8px;">' +
+            '<span style="color:#00ffcc;">' + escapeScenarioText(live.batting_team) + ': <b>' + escapeScenarioText(live.batting_team_probability) + '%</b></span>' +
+            '<span style="color:#fb7185;">' + escapeScenarioText(live.bowling_team) + ': <b>' + escapeScenarioText(live.bowling_team_probability) + '%</b></span></div>' +
+            '<p style="margin:5px 0 0;color:#94a3b8;font-size:10px;">History confidence: ' + escapeScenarioText(live.confidence) +
+            ' | Backoff: ' + escapeScenarioText(Object.values(live.history_backoff || {}).filter(v => typeof v === "string").join(", ")) + '</p>' +
+            (live.expected_remaining_runs != null ? '<p style="margin:4px 0 0;color:#cbd5e1;">Expected remaining runs: ' + escapeScenarioText(live.expected_remaining_runs) + '</p>' : '') +
+            '</div>';
+    } else {
+        html += '<p style="margin:7px 0;color:#94a3b8;">Abhi exact completed-over scorecard snapshot available nahi. Live probability tabhi dikhayi jayegi jab provider exact checkpoint data dega.</p>';
+    }
+    html += renderScenarioGroup(payload.first_innings_scenarios, "First-innings precomputed scenarios", true);
+    html += renderScenarioGroup(payload.chase_scenarios, "Target-based chase scenarios", false);
+    if (!payload.first_innings_scenarios?.length && !payload.chase_scenarios?.length && !payload.live_checkpoint) {
+        html += '<p style="margin:7px 0;color:#fbbf24;">Is match ke liye required historical scenario sample abhi available nahi.</p>';
+    }
+    root.innerHTML = html;
+}
+
+// ==========================================
 // MAIN PREDICTION MODAL LOGIC
 // ==========================================
 async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveMatch, city, country, competitionTitle = '', venueTimezoneHint = '', venueMeta = {}, matchContext = {}, predictionData = {}, match = {}) {
@@ -1829,6 +1914,7 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
     document.getElementById('prediction-modal').style.display = 'flex';
     document.getElementById('modal-match-name').innerText = `${t1} vs ${t2} (${type})`;
     document.getElementById('modal-venue').innerText = `🏟️ ${venue}`;
+    renderCheckpointScenarioPanel(match, t1, t2);
     document.getElementById('post-toss-area').style.display = 'none';
     document.getElementById('ilmi-area').style.display = 'none'; 
     window.ilmiTossBaseState = null;
