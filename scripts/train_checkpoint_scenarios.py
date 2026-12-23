@@ -151,13 +151,21 @@ def _build_inference_profiles(frame):
     band_frame = frame.copy()
     band_frame["runs"] = pd.to_numeric(band_frame["runs"], errors="coerce")
     band_frame["target"] = pd.to_numeric(band_frame["target"], errors="coerce")
-    # Explicit venue + batting team + bowling opponent + innings + checkpoint
-    # profiles. Competition-specific cells are preferred; cross-competition
-    # cells are a controlled fallback for sparse competitions.
+    # Hierarchical scenario profiles. Every fallback remains isolated by
+    # format and gender; ODI, T20I and each league's T20 history never mix.
+    # The browser runtime prefers the most specific available profile.
     scenario_profiles = {}
     scenario_groupings = [
         (["format", "gender", "competition", "venue", "batting_team", "bowling_team", "innings", "checkpoint"], "exact"),
         (["format", "gender", "venue", "batting_team", "bowling_team", "innings", "checkpoint"], "cross_competition"),
+        (["format", "gender", "venue", "batting_team", "innings", "checkpoint"], "venue_batting_team"),
+        (["format", "gender", "venue", "bowling_team", "innings", "checkpoint"], "venue_bowling_team"),
+        (["format", "gender", "batting_team", "bowling_team", "innings", "checkpoint"], "team_matchup"),
+        (["format", "gender", "batting_team", "innings", "checkpoint"], "batting_team"),
+        (["format", "gender", "bowling_team", "innings", "checkpoint"], "bowling_team"),
+        (["format", "gender", "venue", "innings", "checkpoint"], "venue"),
+        (["format", "gender", "competition", "innings", "checkpoint"], "competition"),
+        (["format", "gender", "innings", "checkpoint"], "format"),
     ]
     for columns, level in scenario_groupings:
         for key, group in band_frame.groupby(columns, dropna=False, sort=False):
@@ -239,7 +247,7 @@ def _build_inference_profiles(frame):
         "format": make_map(["format", "gender"], competition_fields, mode="median"),
         "scenario_bands": scenario_bands,
         "venue_batting_bowling_scenarios": scenario_profiles,
-        "scenario_profile_schema_version": 1,
+        "scenario_profile_schema_version": 2,
         "profile_schema_version": 2,
         "profile_fields": numeric_profile_fields,
     }
