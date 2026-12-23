@@ -46,6 +46,26 @@ def _delivery_totals(innings, balls_per_over):
     return snapshots, score, min(MAX_WICKETS, wickets), legal_balls
 
 
+def _is_standard_target(innings_raw, first_total, regulation_overs):
+    """Accept an ordinary full-length chase target; reject revised/DLS targets."""
+    if not innings_raw:
+        return False
+    if innings_raw[0].get("target"):
+        return False
+    if len(innings_raw) < 2:
+        return True
+    target = innings_raw[1].get("target")
+    if not target:
+        return True
+    try:
+        return (
+            int(target.get("runs")) == int(first_total) + 1
+            and int(target.get("overs")) == int(regulation_overs)
+        )
+    except (TypeError, ValueError):
+        return False
+
+
 def _raw_innings_snapshots(raw_innings, fmt, balls_per_over):
     score = wickets = legal_balls = 0
     snapshots = {}
@@ -122,17 +142,17 @@ def build_checkpoint_dataset(matches):
                 continue
             innings_raw = list(all_innings)
             outcome = info.get("outcome") or {}
-            if str(outcome.get("method") or "").casefold() in {"dls", "duckworth-lewis", "duckworth-lewis-stern"}:
-                continue
-            if any(x.get("target") for x in innings_raw):
+            method = str(outcome.get("method") or "").casefold()
+            if "dls" in method or "duckworth" in method:
                 continue
             first_innings = innings_raw[0] if innings_raw else {}
             first_batting = str(first_innings.get("team") or "")
-            first_total = None
             first_summary = normalized["innings"][0] if normalized["innings"] else {}
             first_total = int(first_summary.get("runs") or 0)
             balls_per_over = int(info.get("balls_per_over") or 6)
             regulation_overs = 50 if fmt == "ODI" else 20
+            if not _is_standard_target(innings_raw, first_total, regulation_overs):
+                continue
             # A first innings ending early with wickets in hand is likely shortened;
             # do not silently train it as a standard-innings example.
             if int(first_summary.get("legal_balls") or 0) < regulation_overs * balls_per_over and int(first_summary.get("wickets") or 0) < 10:
