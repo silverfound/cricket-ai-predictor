@@ -104,7 +104,7 @@ def extract_innings_summary(innings, match_format, balls_per_over=6):
                 result["legal_balls"] += 1
             result["bowler_runs_conceded"] += bowler_conceded
             result["bowler_legal_balls"] += int(legal)
-            result["bowler_dots"] += int(legal and bowler_conceded == 0)
+            result["bowler_dots"] += int(legal and total_runs == 0)
             result["bowler_wickets"] += credited
             result["bowler_boundaries"] += int(boundary)
 
@@ -127,7 +127,7 @@ def extract_innings_summary(innings, match_format, balls_per_over=6):
             )
             bowler_row["runs_conceded"] += bowler_conceded
             bowler_row["legal_balls"] += int(legal)
-            bowler_row["dots"] += int(legal and bowler_conceded == 0)
+            bowler_row["dots"] += int(legal and total_runs == 0)
             bowler_row["wickets"] += credited
             bowler_row["boundaries"] += int(boundary)
 
