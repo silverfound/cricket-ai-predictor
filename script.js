@@ -1883,60 +1883,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
         '<p style="margin:5px 0;color:#94a3b8;font-size:10px;">Separate from the existing Colab-trained model. Probabilities are estimates.</p>' +
         (payload.toss?.winner ? '<p style="margin:4px 0;color:#cbd5e1;font-size:10px;">Confirmed toss: ' +
         escapeScenarioText(payload.toss.winner) + ' elected to ' + escapeScenarioText(payload.toss.decision === "bat" ? "bat" : "field") + '.</p>' : '');
-    if (payload.live_checkpoint) {
-        const live = payload.live_checkpoint;
-        html += '<div style="margin-top:8px;padding:8px;border:1px solid #7c3aed;border-radius:6px;background:#21183a;">' +
-            '<b style="color:#c4b5fd;">Live completed-over checkpoint</b>' +
-            '<p style="margin:5px 0;">' + escapeScenarioText(live.batting_team) + ' ' +
-            escapeScenarioText(live.runs) + '/' + escapeScenarioText(live.wickets) +
-            ' after ' + escapeScenarioText(live.checkpoint) + ' overs' +
-            ' | CRR ' + escapeScenarioText(live.current_run_rate) +
-            ' | Overs left ' + escapeScenarioText(live.overs_remaining) +
-            (live.target ? ' | Target ' + escapeScenarioText(live.target) + ' | RRR ' + escapeScenarioText(live.required_rate) : '') + '</p>' +
-            '<div style="display:flex;justify-content:space-between;gap:8px;">' +
-            '<span style="color:#00ffcc;">' + escapeScenarioText(live.batting_team) + ': <b>' + escapeScenarioText(live.batting_team_probability) + '%</b></span>' +
-            '<span style="color:#fb7185;">' + escapeScenarioText(live.bowling_team) + ': <b>' + escapeScenarioText(live.bowling_team_probability) + '%</b></span></div>' +
-            '<p style="margin:5px 0 0;color:#94a3b8;font-size:10px;">History confidence: ' + escapeScenarioText(live.confidence) +
-            ' | Backoff: ' + escapeScenarioText(Object.values(live.history_backoff || {}).filter(v => typeof v === "string").join(", ")) + '</p>' +
-            '<p style="margin:5px 0 0;color:#cbd5e1;font-size:10px;">Elo points: ' +
-            escapeScenarioText(live.batting_team) + ' ' + escapeScenarioText(live.batting_team_elo) + ' | ' +
-            escapeScenarioText(live.bowling_team) + ' ' + escapeScenarioText(live.bowling_team_elo) +
-            ' | Elo probability: ' + escapeScenarioText(live.elo_batting_probability) + '% / ' + escapeScenarioText(live.elo_bowling_probability) + '%</p>' +
-            (live.expected_next_checkpoint_runs != null ? '<p style="margin:4px 0 0;color:#cbd5e1;">Next checkpoint estimate: +' + escapeScenarioText(live.expected_next_checkpoint_runs) + ' runs / +' + escapeScenarioText(live.expected_next_checkpoint_wickets) + ' wickets</p>' : '') +
-            (live.expected_remaining_runs != null ? '<p style="margin:4px 0 0;color:#cbd5e1;">Remaining innings estimate: ' + escapeScenarioText(live.expected_remaining_runs) + ' runs / ' + escapeScenarioText(live.expected_remaining_wickets) + ' wickets</p>' : '') +
-            '</div>';
-    } else {
-        html += '<p style="margin:7px 0;color:#94a3b8;">Abhi exact completed-over scorecard snapshot available nahi. Live probability tabhi dikhayi jayegi jab provider exact checkpoint data dega.</p>';
-        const ratingSource = payload.first_innings_scenarios?.[0] || payload.chase_scenarios?.[0];
-        if (ratingSource) {
-            html += '<p style="margin:5px 0 0;color:#cbd5e1;font-size:10px;">Elo points: ' +
-                escapeScenarioText(ratingSource.batting_team) + ' ' + escapeScenarioText(ratingSource.batting_team_elo) + ' | ' +
-                escapeScenarioText(ratingSource.bowling_team) + ' ' + escapeScenarioText(ratingSource.bowling_team_elo) +
-                ' | Elo probability: ' + escapeScenarioText(ratingSource.elo_batting_probability) + '% / ' +
-                escapeScenarioText(ratingSource.elo_bowling_probability) + '%</p>';
-        }
-    }
-    const metricsSource = payload.live_checkpoint || payload.first_innings_scenarios?.[0] || payload.chase_scenarios?.[0];
-    if (metricsSource) {
-        const metrics = metricsSource.validation_metrics || {};
-        const modelMetrics = metrics.team_context_model || metrics;
-        const baselineMetrics = metrics.state_only_baseline || {};
-        if (modelMetrics && modelMetrics.states != null) {
-            html += '<details style="margin-top:9px;background:#0f172a;border-radius:6px;padding:7px;">' +
-                '<summary style="cursor:pointer;color:#c4b5fd;">Historical model performance (not match probability)</summary>' +
-                '<p style="margin:6px 0;color:#cbd5e1;font-size:10px;">New model: ' +
-                escapeScenarioText(modelMetrics.accuracy != null ? (modelMetrics.accuracy * 100).toFixed(2) + '%' : '—') +
-                ' accuracy | Log loss ' + escapeScenarioText(modelMetrics.log_loss != null ? Number(modelMetrics.log_loss).toFixed(4) : '—') +
-                ' | Brier ' + escapeScenarioText(modelMetrics.brier_score != null ? Number(modelMetrics.brier_score).toFixed(4) : '—') +
-                ' | n=' + escapeScenarioText(modelMetrics.states) + ' | Scope: ' + escapeScenarioText(metricsSource.validation_scope || '—') + '</p>' +
-                (baselineMetrics.states != null ? '<p style="margin:4px 0;color:#94a3b8;font-size:10px;">State-only baseline: ' +
-                escapeScenarioText((baselineMetrics.accuracy * 100).toFixed(2) + '%') + ' accuracy | Log loss ' +
-                escapeScenarioText(Number(baselineMetrics.log_loss).toFixed(4)) + ' | Brier ' +
-                escapeScenarioText(Number(baselineMetrics.brier_score).toFixed(4)) + '</p>' +
-                (modelMetrics.log_loss > baselineMetrics.log_loss ? '<p style="margin:4px 0;color:#fbbf24;font-size:10px;">⚠️ Is segment mein naya model state-only baseline se behtar nahi raha.</p>' : '') : '') +
-                '</details>';
-        }
-    }
+    html += '<p style="margin:7px 0;color:#94a3b8;">Live score is not read by this model. Enter a completed-over score below for a manual prediction.</p>';
     html += renderScenarioGroup(payload.first_innings_scenarios, "First-innings precomputed scenarios", true);
     html += renderScenarioGroup(payload.chase_scenarios, "Target-based chase scenarios" + (payload.target ? " (Target " + payload.target + ")" : ""), false);
     if (!payload.first_innings_scenarios?.length && !payload.chase_scenarios?.length && !payload.live_checkpoint) {
@@ -2248,3 +2195,182 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
 }
 
 document.addEventListener("DOMContentLoaded", () => { fetchMatches(); });
+
+function checkpointManualScope(match, matchType, competitionTitle, payload) {
+    const rawType = String(payload?.format || match?.format_str || matchType || '').toLowerCase();
+    const rawCompetition = String(payload?.competition || competitionTitle || match?.competition?.title || match?.competition_name || '').toLowerCase();
+    let fmt = /odi|one.?day|50.?over/.test(rawType) ? 'ODI' : (/t20|twenty|20.?over/.test(rawType) ? 'T20' : '');
+    const leagues = [
+        ['big bash league', ['big bash league', 'bbl']],
+        ["women's big bash league", ["women's big bash league", 'wbbl']],
+        ['bangladesh premier league', ['bangladesh premier league', 'bpl']],
+        ['caribbean premier league', ['caribbean premier league', 'cpl']],
+        ["women's caribbean premier league", ["women's caribbean premier league", 'wcpl']],
+        ['indian premier league', ['indian premier league', 'ipl']],
+        ['international league t20', ['international league t20', 'ilt20']],
+        ['lanka premier league', ['lanka premier league', 'lpl']],
+        ['major league cricket', ['major league cricket', 'mlc']],
+        ['nepal premier league', ['nepal premier league', 'npl']],
+        ['pakistan super league', ['pakistan super league', 'psl']],
+        ['sa20', ['sa20']],
+        ["women's premier league", ["women's premier league", 'wpl']]
+    ];
+    const league = leagues.find(([label, aliases]) => aliases.some(alias => rawCompetition.includes(alias)));
+    let competition = '';
+    if (league) {
+        competition = league[0].replace(/\b\w/g, c => c.toUpperCase());
+        if (league[0] === 'sa20') competition = 'SA20';
+        if (league[0] === 'international league t20') competition = 'International League T20';
+        fmt = 'T20';
+    } else if (fmt === 'ODI' && /international|world cup|icc|asia cup|championship/.test(rawCompetition)) {
+        competition = 'International ODI';
+    } else if (fmt === 'T20' && /international|world cup|icc|asia cup/.test(rawCompetition)) {
+        competition = 'International T20'; fmt = 'T20I';
+    }
+    const gender = /women|female|womens/.test(rawCompetition + ' ' + String(match?.gender || '')) ? 'female' : 'male';
+    const supported = competition === 'International ODI' || competition === 'International T20' || Boolean(league);
+    return { fmt, competition, gender, supported };
+}
+function checkpointManualStorageKey(matchId) { return 'checkpoint_manual_score_v1:' + String(matchId || 'unknown'); }
+function renderManualCheckpointPanel(match, team1, team2, matchType, competitionTitle, matchId) {
+    const root = document.getElementById('checkpoint-scenario-area');
+    if (!root) return;
+    const payload = match?.checkpoint_ai_prediction || {};
+    const scope = checkpointManualScope(match, matchType, competitionTitle, payload);
+    const context = { match, team1, team2, matchType, competitionTitle, matchId, fmt: scope.fmt, competition: scope.competition, gender: scope.gender };
+    window.__checkpointManualContext = context;
+    const id = String(matchId || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const panelId = 'manual-checkpoint-' + id;
+    document.getElementById(panelId)?.remove();
+    if (!scope.supported || !scope.fmt) {
+        root.insertAdjacentHTML('beforeend', '<div id="' + panelId + '" style="margin-top:12px;padding:9px;border:1px solid #475569;border-radius:7px;color:#fbbf24;">Manual AI model: is format/competition ke liye verified training coverage available nahi.</div>');
+        return;
+    }
+    const checkpoints = scope.fmt === 'ODI' ? [10,20,30,40,50] : [6,10,15,20];
+    const options = checkpoints.map((v,i) => '<option value="' + v + '"' + (i===0?' selected':'') + '>' + v + ' overs</option>').join('');
+    const safe1 = escapeScenarioText(team1), safe2 = escapeScenarioText(team2);
+    root.insertAdjacentHTML('beforeend',
+        '<div id="' + panelId + '" style="margin-top:12px;padding:10px;border:1px solid #0ea5e9;border-radius:8px;background:#101d2d;">' +
+        '<b style="color:#7dd3fc;">Manual Score — New AI Model</b>' +
+        '<p style="margin:4px 0 9px;color:#94a3b8;font-size:10px;">API live score use nahi hota. Sirf aapka enter kiya hua completed-over score local device par save hoga.</p>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+        '<label style="font-size:11px;color:#cbd5e1;">Innings<select id="manual-cp-innings" style="display:block;width:100%;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"><option value="1">1st innings</option><option value="2">2nd innings</option></select></label>' +
+        '<label style="font-size:11px;color:#cbd5e1;">Batting team<select id="manual-cp-batting" style="display:block;width:100%;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"><option value="' + safe1 + '">' + safe1 + '</option><option value="' + safe2 + '">' + safe2 + '</option></select></label>' +
+        '<label style="font-size:11px;color:#cbd5e1;">Completed overs<select id="manual-cp-checkpoint" style="display:block;width:100%;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;">' + options + '</select></label>' +
+        '<label style="font-size:11px;color:#cbd5e1;">Runs<input id="manual-cp-runs" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 72" style="display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"></label>' +
+        '<label style="font-size:11px;color:#cbd5e1;">Wickets<input id="manual-cp-wickets" type="number" min="0" max="10" step="1" inputmode="numeric" value="0" style="display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"></label>' +
+        '<label id="manual-cp-target-wrap" style="font-size:11px;color:#cbd5e1;display:none;">Target<input id="manual-cp-target" type="number" min="1" step="1" inputmode="numeric" placeholder="First innings target" style="display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"></label>' +
+        '</div><button id="manual-cp-calculate" style="width:100%;margin-top:10px;padding:10px;background:#0284c7;color:white;border:0;border-radius:6px;font-weight:bold;">Calculate New AI Prediction</button>' +
+        '<div id="manual-cp-result" style="margin-top:9px;color:#e2e8f0;font-size:12px;"></div>' +
+        '<p style="margin:6px 0 0;color:#64748b;font-size:10px;">Saved only on this phone/browser. Clearing app data may erase these scores.</p></div>');
+    const inningsEl = document.getElementById('manual-cp-innings');
+    const battingEl = document.getElementById('manual-cp-batting');
+    const targetWrap = document.getElementById('manual-cp-target-wrap');
+    const tossWinnerEl = document.getElementById('toss-winner');
+    const tossDecisionEl = document.getElementById('toss-decision');
+    const updateOrder = () => {
+        targetWrap.style.display = inningsEl.value === '2' ? 'block' : 'none';
+        const winner = tossWinnerEl?.value || '', decision = tossDecisionEl?.value || '';
+        if (winner && decision) {
+            const first = decision === 'bat' ? winner : (winner === team1 ? team2 : team1);
+            battingEl.value = inningsEl.value === '1' ? first : (first === team1 ? team2 : team1);
+        }
+    };
+    inningsEl.onchange = updateOrder;
+    tossWinnerEl?.addEventListener('change', updateOrder);
+    tossDecisionEl?.addEventListener('change', updateOrder);
+    updateOrder();
+    try {
+        const saved = JSON.parse(localStorage.getItem(checkpointManualStorageKey(matchId)) || '{}');
+        if (saved.last) {
+            const last = saved.last;
+            inningsEl.value = String(last.innings || 1);
+            document.getElementById('manual-cp-checkpoint').value = String(last.checkpoint || checkpoints[0]);
+            document.getElementById('manual-cp-runs').value = String(last.runs ?? '');
+            document.getElementById('manual-cp-wickets').value = String(last.wickets ?? 0);
+            document.getElementById('manual-cp-target').value = String(last.target ?? '');
+            updateOrder(); battingEl.value = last.batting_team || battingEl.value;
+        }
+    } catch (_) {}
+    document.getElementById('manual-cp-calculate').onclick = runManualCheckpointPrediction;
+}
+async function runManualCheckpointPrediction() {
+    const context = window.__checkpointManualContext, result = document.getElementById('manual-cp-result');
+    if (!context || !result) return;
+    const innings = Number(document.getElementById('manual-cp-innings').value);
+    const battingTeam = document.getElementById('manual-cp-batting').value;
+    const checkpoint = Number(document.getElementById('manual-cp-checkpoint').value);
+    const runs = Number(document.getElementById('manual-cp-runs').value);
+    const wickets = Number(document.getElementById('manual-cp-wickets').value);
+    const target = Number(document.getElementById('manual-cp-target').value || 0);
+    const tossWinner = document.getElementById('toss-winner')?.value || '';
+    const tossDecision = document.getElementById('toss-decision')?.value || '';
+    const totalOvers = context.fmt === 'ODI' ? 50 : 20;
+    const valid = context.fmt === 'ODI' ? [10,20,30,40,50] : [6,10,15,20];
+    if (!tossWinner || !['bat','field'].includes(tossDecision)) { result.innerHTML = '<span style="color:#fbbf24;">Pehle actual toss winner aur decision select karein.</span>'; return; }
+    if (!valid.includes(checkpoint) || !Number.isInteger(runs) || runs < 0 || !Number.isInteger(wickets) || wickets < 0 || wickets > 10 || (innings === 2 && (!Number.isInteger(target) || target < 1))) {
+        result.innerHTML = '<span style="color:#fbbf24;">Completed overs, runs, wickets aur chase target sahi enter karein.</span>'; return;
+    }
+    const firstBatting = tossDecision === 'bat' ? tossWinner : (tossWinner === context.team1 ? context.team2 : context.team1);
+    const expected = innings === 1 ? firstBatting : (firstBatting === context.team1 ? context.team2 : context.team1);
+    if (battingTeam !== expected) { result.innerHTML = '<span style="color:#fbbf24;">Batting team toss aur innings order ke mutabiq select karein.</span>'; return; }
+    const storageKey = checkpointManualStorageKey(context.matchId);
+    const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    const manual = { innings, batting_team: battingTeam, checkpoint, runs, wickets, target: innings === 2 ? target : null,
+        toss_winner: tossWinner, toss_decision: tossDecision, saved_at: new Date().toISOString() };
+    saved.records = Array.isArray(saved.records) ? saved.records : [];
+    saved.records = saved.records.filter(x => !(x.innings === innings && x.checkpoint === checkpoint));
+    saved.records.push(manual); saved.last = manual;
+    localStorage.setItem(storageKey, JSON.stringify(saved));
+    if (innings === 2 && (runs >= target || checkpoint >= totalOvers)) {
+        result.innerHTML = '<b style="color:#7dd3fc;">Match result state</b><p>' +
+            escapeScenarioText(runs >= target ? battingTeam + ' ne target chase kar liya.' : 'Chase ke tamam overs mukammal — actual result check karein.') +
+            '</p><small style="color:#94a3b8;">Terminal chase par probability nahi dikhayi jati. Manual score phone par save ho gaya.</small>'; return;
+    }
+    result.innerHTML = '<span style="color:#94a3b8;">Browser AI model load ho raha hai…</span>';
+    try {
+        if (!window.__checkpointBrowserModelPromise) {
+            window.__checkpointBrowserModelPromise = fetch('data/checkpoint_scenario_browser.json', { cache: 'force-cache' })
+                .then(response => { if (!response.ok) throw new Error('Browser model file unavailable'); return response.json(); })
+                .then(model => { if (model.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser model version mismatch'); return model; });
+        }
+        const bundle = await window.__checkpointBrowserModelPromise;
+        const venue = String(context.match?.venue?.name || context.match?.venue || '');
+        const season = context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear();
+        const bowlingTeam = battingTeam === context.team1 ? context.team2 : context.team1;
+        const prediction = window.CatBoostJsonRuntime.predictCheckpoint(bundle, {
+            fmt: context.fmt, gender: context.gender, competition: context.competition, venue,
+            batting_team: battingTeam, bowling_team: bowlingTeam, season, toss_decision: tossDecision,
+            toss_winner: tossWinner, innings, checkpoint, runs, wickets, target: innings === 2 ? target : 0
+        });
+        const history = prediction.history || {};
+        const samples = [history.batting, history.bowling, history.venue].map(x => Number(x?.sample_matches || 0));
+        const confidence = samples.some(x => x < 8) ? 'Limited' : (samples.every(x => x >= 30) ? 'Strong' : 'Moderate');
+        const requiredRate = innings === 2 && checkpoint < totalOvers ? ((target - runs) / (totalOvers - checkpoint)).toFixed(2) : null;
+        result.innerHTML = '<div style="border:1px solid #334155;border-radius:7px;padding:9px;background:#0b1423;">' +
+            '<b style="color:#7dd3fc;">New AI Model — Manual checkpoint</b>' +
+            '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:8px;"><span>' + escapeScenarioText(battingTeam) +
+            '<br><b style="font-size:19px;color:#00ffcc;">' + prediction.batting_team_probability.toFixed(2) + '%</b></span>' +
+            '<span style="text-align:right;">' + escapeScenarioText(bowlingTeam) +
+            '<br><b style="font-size:19px;color:#fb7185;">' + prediction.bowling_team_probability.toFixed(2) + '%</b></span></div>' +
+            '<p style="margin:7px 0 0;color:#cbd5e1;">Score: ' + runs + '/' + wickets + ' after ' + checkpoint +
+            ' overs | CRR ' + (runs / checkpoint).toFixed(2) + (innings === 2 ? ' | Target ' + target + ' | RRR ' + requiredRate : '') + '</p>' +
+            '<p style="margin:5px 0 0;color:#94a3b8;">Elo-implied batting probability: ' + prediction.elo_batting_probability.toFixed(2) +
+            '% | History confidence: ' + confidence + ' | Samples (bat/bowl/venue): ' + samples.join('/') + '</p>' +
+            '<small style="color:#64748b;">Manual input saved on this device. Model probabilities are estimates, not guarantees.</small></div>';
+    } catch (_) {
+        result.innerHTML = '<span style="color:#fbbf24;">Browser model abhi available nahi. Score phone par save ho gaya; model file publish hone ke baad dobara Calculate karein.</span>';
+    }
+}
+(function installManualCheckpointPanel() {
+    const original = window.openPredictModal;
+    if (typeof original !== 'function' || original.__manualCheckpointWrapped) return;
+    const wrapped = async function (...args) {
+        const result = await original.apply(this, args);
+        const [team1, team2, , matchType, matchId, , , , , competitionTitle, , , , , match] = args;
+        renderManualCheckpointPanel(match || {}, team1, team2, matchType, competitionTitle, matchId);
+        return result;
+    };
+    wrapped.__manualCheckpointWrapped = true;
+    window.openPredictModal = wrapped;
+})();
