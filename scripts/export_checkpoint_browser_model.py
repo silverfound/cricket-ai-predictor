@@ -152,21 +152,34 @@ def export_browser_model(states_path, research_artifact_path, output_path):
                                          allow_writing_files=False, thread_count=-1)
     projection_model.fit(Pool(px_train, projection_y_train, feature_names=projection_names))
     projection_predictions = np.maximum(0.0, projection_model.predict(px_test))
-    projection_mae = float(np.mean(np.abs(projection_y_test - projection_predictions)))
+    projection_errors = np.abs(projection_y_test - projection_predictions)
+    projection_mae = float(np.mean(projection_errors))
     projection_rmse = float(np.sqrt(np.mean((projection_y_test - projection_predictions) ** 2)))
+    projection_test_frame = frame.loc[projection_test].reset_index(drop=True)
+    projection_by_innings = {}
+    for innings_number in (1, 2):
+        mask = pd.to_numeric(projection_test_frame["innings"], errors="coerce").eq(innings_number).to_numpy()
+        if int(mask.sum()) == 0:
+            raise RuntimeError(f"No chronological holdout projection rows for innings {innings_number}")
+        errors = projection_errors[mask]
+        projection_by_innings[str(innings_number)] = {
+            "test_states": int(mask.sum()),
+            "mae_runs": float(np.mean(errors)),
+            "rmse_runs": float(np.sqrt(np.mean(errors ** 2))),
+        }
     with tempfile.TemporaryDirectory() as directory:
         projection_path = Path(directory) / "innings_score_projection.json"
         projection_model.save_model(str(projection_path), format="json")
         projection_json = json.loads(projection_path.read_text(encoding="utf-8"))
     projection_info = projection_json.get("features_info") or {}
     if projection_info.get("categorical_features") or projection_info.get("ctrs"):
-        raise RuntimeError("First-innings projection export unexpectedly contains categorical CTR features")
+        raise RuntimeError("Innings score projection export unexpectedly contains categorical CTR features")
     projection_sample = px_test[:min(128, px_test.shape[0])].toarray()
     expected_projection = projection_model.predict(px_test[:len(projection_sample)])
     json_projection = np.asarray([_json_raw_probability(projection_json, row) for row in projection_sample])
     projection_parity_error = float(np.max(np.abs(expected_projection - json_projection))) if len(projection_sample) else 0.0
     if projection_parity_error > 1e-8:
-        raise RuntimeError(f"First-innings projection JSON parity failed: {projection_parity_error}")
+        raise RuntimeError(f"Innings score projection JSON parity failed: {projection_parity_error}")
     projection_vocab, projection_numeric_indices = {}, {}
     for feature, index in projection_vectorizer.vocabulary_.items():
         if feature.startswith("cat|"):
@@ -201,6 +214,8 @@ def export_browser_model(states_path, research_artifact_path, output_path):
                                                        "test_from": "2025-01-01", **projection_counts},
                            "test_mae_runs": projection_mae,
                            "test_rmse_runs": projection_rmse,
+                           "test_metrics_by_innings": projection_by_innings,
+                           "historical_venue_batting_bowling_scenarios": int(len(research.get("inference_profiles", {}).get("venue_batting_bowling_scenarios", {}))),
                            "json_parity_max_abs_error": projection_parity_error,
                            "test_states": int(len(projection_y_test))},
             "target_definition": "Cumulative innings runs at the selected checkpoint, predicted before the innings starts using fixture, toss, Elo and historical context only; innings two also uses the known chase target."
