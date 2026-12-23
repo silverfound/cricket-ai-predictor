@@ -506,9 +506,28 @@ def build_match_scenario_payload(match, artifact):
                     )
                     if prediction:
                         chase_scenarios.append({"quantile": quantile, **prediction})
+    current_innings_value = (
+        match.get("current_innings")
+        or match.get("innings_number")
+        or match.get("inning_number")
+    )
+    current_innings = None
+    if current_innings_value is not None:
+        match_innings = re.search(r"(1|2)", str(current_innings_value))
+        if match_innings:
+            current_innings = int(match_innings.group(1))
+    if current_innings not in (1, 2):
+        status_text = " ".join(str(match.get(key) or "") for key in ("status", "status_note", "status_str")).casefold()
+        if "2nd innings" in status_text or "second innings" in status_text:
+            current_innings = 2
+        elif "1st innings" in status_text or "first innings" in status_text:
+            current_innings = 1
+        else:
+            current_innings = 2 if any(x.get("innings") == 2 for x in records) else 1
+
     live_state = None
     for row in records:
-        if row.get("innings") not in (1, 2):
+        if row.get("innings") != current_innings:
             continue
         overs = row["overs"]
         if abs(overs - round(overs)) > 1e-9:
