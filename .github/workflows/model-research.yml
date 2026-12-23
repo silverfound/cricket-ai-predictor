@@ -12,7 +12,6 @@ on:
       - "scripts/checkpoint_scenario_data.py"
       - "scripts/train_checkpoint_scenarios.py"
       - "scripts/export_checkpoint_browser_model.py"
-      - "scripts/catboost_json_runtime.js"
       - "tests/test_checkpoint_scenarios.py"
 
 concurrency:
