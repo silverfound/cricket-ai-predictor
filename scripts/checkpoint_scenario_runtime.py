@@ -359,6 +359,37 @@ def build_match_scenario_payload(match, artifact):
                 if prediction:
                     first_scenarios.append({"quantile": quantile, **prediction})
     records = _scorecard_records(match)
+    chase_scenarios = []
+    first_innings_records = [x for x in records if x.get("innings") == 1]
+    completed_first = max(first_innings_records, key=lambda x: x["overs"]) if first_innings_records else None
+    target = int(match.get("target") or match.get("target_runs") or 0)
+    if not target and completed_first and (
+        completed_first["overs"] >= total_overs or completed_first["wickets"] >= 10
+    ):
+        target = int(completed_first["runs"]) + 1
+    if target > 0:
+        chasing_team = bowling_first
+        defending_team = batting_first
+        for checkpoint in checkpoints:
+            for wickets in range(0, 10):
+                band_key = "competition:" + _key(fmt, gender, competition, 2, checkpoint, wickets)
+                band = bands.get(band_key) or bands.get("format:" + _key(fmt, gender, 2, checkpoint, wickets))
+                if not band:
+                    continue
+                for quantile in ("q20", "q50", "q80"):
+                    ratio = band.get("target_ratio_" + quantile)
+                    if ratio is None:
+                        continue
+                    score = max(0, min(target - 1, int(round(target * float(ratio)))))
+                    prediction = predict_checkpoint_state(
+                        artifact, fmt=fmt, gender=gender, competition=competition,
+                        venue=venue, batting_team=chasing_team, bowling_team=defending_team,
+                        season=year, toss_decision=toss_decision, toss_winner=toss_winner,
+                        innings=2, checkpoint=checkpoint, runs=score, wickets=wickets,
+                        target=target,
+                    )
+                    if prediction:
+                        chase_scenarios.append({"quantile": quantile, **prediction})
     live_state = None
     for row in records:
         if row.get("innings") not in (1, 2):
@@ -376,8 +407,10 @@ def build_match_scenario_payload(match, artifact):
         target = 0
         if row["innings"] == 2:
             first = [x for x in records if x.get("innings") == 1]
-            if first:
-                target = max(first, key=lambda x: x["overs"])["runs"] + 1
+            if completed_first and (
+                completed_first["overs"] >= total_overs or completed_first["wickets"] >= 10
+            ):
+                target = int(completed_first["runs"]) + 1
             target = int(match.get("target") or match.get("target_runs") or target or 0)
         live_state = predict_checkpoint_state(
             artifact, fmt=fmt, gender=gender, competition=competition,
@@ -394,6 +427,8 @@ def build_match_scenario_payload(match, artifact):
         "format": fmt, "competition": competition,
         "toss": {"winner": toss_winner, "decision": toss_decision},
         "first_innings_scenarios": first_scenarios,
+        "chase_scenarios": chase_scenarios,
+        "target": target or None,
         "live_checkpoint": live_state,
         "note": "Naya model purane Colab model se alag hai. Live scorecard sirf verified completed-over checkpoint par use hota hai.",
     }
