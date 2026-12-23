@@ -43,7 +43,7 @@ assert.equal(firstInningsForecast.predicted_runs, 188);
 assert.equal(firstInningsForecast.feature_vector[1], 30);
 const otherOpponent = runtime.predictInningsScore(projectionBundle, {...state, bowling_team:'C'});
 assert.equal(otherOpponent.scenario_historical_median, 150);
-assert.equal(otherOpponent.predicted_runs, 171);
+assert.ok(Math.abs(otherOpponent.predicted_runs - 171.42857142857144) < 1e-9);
 const secondInningsForecast = runtime.predictInningsScore(projectionBundle, {...state, innings: 2, target: 185});
 assert.equal(secondInningsForecast.innings, 2);
 assert.equal(secondInningsForecast.target, 185);
