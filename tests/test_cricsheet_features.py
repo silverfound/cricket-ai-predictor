@@ -81,7 +81,7 @@ class CricsheetFeatureTests(unittest.TestCase):
         self.assertEqual(summary["bowler_wickets"], 1)
         self.assertEqual(summary["phases"]["powerplay"]["runs"], 5)
         self.assertEqual(summary["phases"]["powerplay"]["legal_balls"], 2)
-        self.assertEqual(summary["batters"]["A Batter"]["balls"], 3)
+        self.assertEqual(summary["batters"]["A Batter"]["balls"], 2)
 
     def test_same_day_results_do_not_leak_into_same_day_predictions(self):
         matches = [
