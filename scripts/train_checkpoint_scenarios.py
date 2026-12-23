@@ -74,6 +74,13 @@ def _metrics(y, p):
     }
 
 
+def _elo_win_probability(frame):
+    batting = pd.to_numeric(frame["batting_elo"], errors="coerce").fillna(1500.0).to_numpy(float)
+    bowling = pd.to_numeric(frame["bowling_elo"], errors="coerce").fillna(1500.0).to_numpy(float)
+    delta = np.clip((bowling - batting) / 400.0, -8.0, 8.0)
+    return 1.0 / (1.0 + np.power(10.0, delta))
+
+
 def _fit_classifier(train_x, train_y, cat_features, seed=42):
     model = CatBoostClassifier(
         iterations=500, depth=7, learning_rate=0.035, loss_function="Logloss",
@@ -155,6 +162,7 @@ def train_and_evaluate(states, model_path, report_path):
 
     test_frame = frame.loc[test].reset_index(drop=True)
     y_test = labels[test_idx]
+    elo_test = _elo_win_probability(test_frame)
     segment_report = {}
     for (fmt, innings, checkpoint), group in test_frame.groupby(["format", "innings", "checkpoint"]):
         mask = (
@@ -165,7 +173,8 @@ def train_and_evaluate(states, model_path, report_path):
         if int(mask.sum()) < 30:
             continue
         segment_report[f"{fmt}|innings{innings}|over{checkpoint}"] = {
-            "baseline": _metrics(y_test[mask], base_test[mask]),
+            "elo_rating": _metrics(y_test[mask], elo_test[mask]),
+            "state_only_baseline": _metrics(y_test[mask], base_test[mask]),
             "team_context_model": _metrics(y_test[mask], full_test[mask]),
             "future_runs_mae": float(mean_absolute_error(
                 test_frame.loc[mask, "future_runs"], pred_runs[mask]
@@ -204,8 +213,18 @@ def train_and_evaluate(states, model_path, report_path):
             "test_from": "2025-01-01", **counts,
             "match_grouped_by_date": True,
         },
-        "baseline_test": _metrics(y_test, base_test),
+        "elo_rating_test": _metrics(y_test, elo_test),
+        "state_only_baseline_test": _metrics(y_test, base_test),
         "team_context_test": _metrics(y_test, full_test),
+        "production_model_comparison": {
+            "status": "not_replayed",
+            "reason": "Faithful historical production predictions are not present in this research dataset; the frozen production model is not substituted with a retrained proxy.",
+        },
+        "probability_semantics": {
+            "elo_rating": "Elo points are team-strength ratings; this metric is the Elo-implied batting-side win probability.",
+            "team_context_model": "Calibrated batting-side match-win probability at the checkpoint.",
+            "model_performance": "Accuracy, log loss and Brier score are historical test-set metrics, not match-specific win probabilities.",
+        },
         "future_runs_mae": float(mean_absolute_error(test_frame["future_runs"], pred_runs)),
         "future_wickets_mae": float(mean_absolute_error(test_frame["future_wickets"], pred_wickets)),
         "next_checkpoint_runs_mae": float(mean_absolute_error(test_frame["runs_to_next_checkpoint"], pred_next_runs)),
@@ -233,7 +252,8 @@ def main():
     states = json.loads(Path(args.input).read_text(encoding="utf-8"))
     report = train_and_evaluate(states, args.model, args.report)
     print("CHECKPOINT_SCENARIO_REPORT=" + args.report)
-    print("CHECKPOINT_SCENARIO_BASELINE=" + json.dumps(report["baseline_test"], sort_keys=True))
+    print("CHECKPOINT_SCENARIO_ELO=" + json.dumps(report["elo_rating_test"], sort_keys=True))
+    print("CHECKPOINT_SCENARIO_BASELINE=" + json.dumps(report["state_only_baseline_test"], sort_keys=True))
     print("CHECKPOINT_SCENARIO_CONTEXT=" + json.dumps(report["team_context_test"], sort_keys=True))
 
 
