@@ -51,6 +51,8 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(prepared.loc[0, "batting_team"], "Perth Scorchers")
         self.assertEqual(prepared.loc[0, "bowling_team"], "Melbourne Stars")
         self.assertEqual(prepared.loc[0, "checkpoint"], 6)
+        self.assertEqual(prepared.loc[0, "batting_team"], "Perth Scorchers")
+        self.assertEqual(prepared.loc[0, "batting_recent_runs_10"], -1.0)
 
     def test_metrics_report_probability_quality(self):
         result = _metrics([0, 1], [0.1, 0.9])
