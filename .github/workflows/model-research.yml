@@ -1,4 +1,4 @@
-name: Advanced model research
+name: Checkpoint scenario model training
 
 on:
   workflow_dispatch:
@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   train-candidate:
-    name: Download scoped history and evaluate research candidates
+    name: Train and validate the separate checkpoint scenario model
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
