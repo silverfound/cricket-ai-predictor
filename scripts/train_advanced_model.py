@@ -167,13 +167,16 @@ def train_and_evaluate(matches, output_path, report_path):
         column for column in frame.columns if column not in METADATA_COLUMNS
     ]
     categorical_columns = [column for column in CATEGORICAL_FEATURES if column in feature_columns]
-    x_cat, x_lgb, encoder = _prepare_candidate_frames(
-        frame, feature_columns, categorical_columns, fit=True
-    )
     y = frame["target_team1_win"].to_numpy()
     train_idx = frame.index[train_mask]
     calibration_idx = frame.index[calibration_mask]
     test_idx = frame.index[test_mask]
+    _, _, encoder = _prepare_candidate_frames(
+        frame.loc[train_idx], feature_columns, categorical_columns, fit=True
+    )
+    x_cat, x_lgb, _ = _prepare_candidate_frames(
+        frame, feature_columns, categorical_columns, encoder=encoder, fit=False
+    )
 
     cat_indices = [feature_columns.index(column) for column in categorical_columns]
     cat_model = CatBoostClassifier(
