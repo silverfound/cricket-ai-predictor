@@ -1854,7 +1854,9 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
     const renderScenarioGroup = (scenarios, heading, openFirst) => {
         if (!Array.isArray(scenarios) || !scenarios.length) return "";
         const checkpoints = [...new Set(scenarios.map(item => Number(item.checkpoint)))].sort((a, b) => a - b);
+        const sample = scenarios[0] || {};
         return '<div style="margin-top:10px;"><b style="color:#e9d5ff;">' + heading + '</b>' +
+            '<p style="margin:3px 0;color:#94a3b8;font-size:10px;">Batting side: ' + escapeScenarioText(sample.batting_team || "—") + ' | Percentages are batting-side win probability.</p>' +
             checkpoints.map((checkpoint, index) => {
                 const rows = scenarios.filter(item => Number(item.checkpoint) === checkpoint);
                 const wickets = [...new Set(rows.map(item => Number(item.wickets)))].sort((a, b) => a - b);
@@ -1872,7 +1874,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
                     ' style="margin-top:6px;background:#0f172a;border-radius:6px;padding:6px;">' +
                     '<summary style="cursor:pointer;color:#cbd5e1;">' + checkpoint + ' overs checkpoint</summary>' +
                     '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;margin-top:6px;">' +
-                    '<thead><tr style="color:#94a3b8;"><th style="text-align:left;padding:4px;">Wkts</th><th>Q20 runs / win%</th><th>Q50</th><th>Q80</th></tr></thead>' +
+                    '<thead><tr style="color:#94a3b8;"><th style="text-align:left;padding:4px;">Wkts</th><th>Q20 runs / win%</th><th>Q50 runs / win%</th><th>Q80 runs / win%</th></tr></thead>' +
                     '<tbody>' + body + '</tbody></table></div></details>';
             }).join("") + '</div>';
     };
@@ -1892,10 +1894,34 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             '<span style="color:#fb7185;">' + escapeScenarioText(live.bowling_team) + ': <b>' + escapeScenarioText(live.bowling_team_probability) + '%</b></span></div>' +
             '<p style="margin:5px 0 0;color:#94a3b8;font-size:10px;">History confidence: ' + escapeScenarioText(live.confidence) +
             ' | Backoff: ' + escapeScenarioText(Object.values(live.history_backoff || {}).filter(v => typeof v === "string").join(", ")) + '</p>' +
+            '<p style="margin:5px 0 0;color:#cbd5e1;font-size:10px;">Elo points: ' +
+            escapeScenarioText(live.batting_team) + ' ' + escapeScenarioText(live.batting_team_elo) + ' | ' +
+            escapeScenarioText(live.bowling_team) + ' ' + escapeScenarioText(live.bowling_team_elo) +
+            ' | Elo probability: ' + escapeScenarioText(live.elo_batting_probability) + '% / ' + escapeScenarioText(live.elo_bowling_probability) + '%</p>' +
             (live.expected_remaining_runs != null ? '<p style="margin:4px 0 0;color:#cbd5e1;">Expected remaining runs: ' + escapeScenarioText(live.expected_remaining_runs) + '</p>' : '') +
             '</div>';
     } else {
         html += '<p style="margin:7px 0;color:#94a3b8;">Abhi exact completed-over scorecard snapshot available nahi. Live probability tabhi dikhayi jayegi jab provider exact checkpoint data dega.</p>';
+    }
+    const metricsSource = payload.live_checkpoint || payload.first_innings_scenarios?.[0] || payload.chase_scenarios?.[0];
+    if (metricsSource) {
+        const metrics = metricsSource.validation_metrics || {};
+        const modelMetrics = metrics.team_context_model || metrics;
+        const baselineMetrics = metrics.state_only_baseline || {};
+        if (modelMetrics && modelMetrics.states != null) {
+            html += '<details style="margin-top:9px;background:#0f172a;border-radius:6px;padding:7px;">' +
+                '<summary style="cursor:pointer;color:#c4b5fd;">Historical model performance (not match probability)</summary>' +
+                '<p style="margin:6px 0;color:#cbd5e1;font-size:10px;">New model: ' +
+                escapeScenarioText(modelMetrics.accuracy != null ? (modelMetrics.accuracy * 100).toFixed(2) + '%' : '—') +
+                ' accuracy | Log loss ' + escapeScenarioText(modelMetrics.log_loss != null ? Number(modelMetrics.log_loss).toFixed(4) : '—') +
+                ' | Brier ' + escapeScenarioText(modelMetrics.brier_score != null ? Number(modelMetrics.brier_score).toFixed(4) : '—') +
+                ' | n=' + escapeScenarioText(modelMetrics.states) + '</p>' +
+                (baselineMetrics.states != null ? '<p style="margin:4px 0;color:#94a3b8;font-size:10px;">State-only baseline: ' +
+                escapeScenarioText((baselineMetrics.accuracy * 100).toFixed(2) + '%') + ' accuracy | Log loss ' +
+                escapeScenarioText(Number(baselineMetrics.log_loss).toFixed(4)) + ' | Brier ' +
+                escapeScenarioText(Number(baselineMetrics.brier_score).toFixed(4)) + '</p>' : '') +
+                '</details>';
+        }
     }
     html += renderScenarioGroup(payload.first_innings_scenarios, "First-innings precomputed scenarios", true);
     html += renderScenarioGroup(payload.chase_scenarios, "Target-based chase scenarios", false);
