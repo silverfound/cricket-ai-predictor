@@ -32,7 +32,7 @@ NUMERIC = [
     "venue_first_innings_runs_avg_10", "venue_bat_first_win_rate_10",
     "matchup_win_rate_10",
 ]
-TARGETS = ["batting_team_won", "future_runs", "future_wickets"]
+TARGETS = ["batting_team_won", "future_runs", "future_wickets", "runs_to_next_checkpoint", "wickets_to_next_checkpoint"]
 
 
 def _prepare(frame):
@@ -101,6 +101,8 @@ def train_and_evaluate(states, model_path, report_path):
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
     frame = frame.dropna(subset=["date", "match_id", "batting_team_won"]).copy()
     frame["future_runs"] = (pd.to_numeric(frame["final_innings_runs"]) - pd.to_numeric(frame["runs"])).clip(lower=0)
+    frame["runs_to_next_checkpoint"] = pd.to_numeric(frame["runs_to_next_checkpoint"]).clip(lower=0)
+    frame["wickets_to_next_checkpoint"] = pd.to_numeric(frame["wickets_to_next_checkpoint"]).clip(lower=0, upper=10)
     frame["future_wickets"] = (
         pd.to_numeric(frame["final_innings_wickets"]) - pd.to_numeric(frame["wickets"])
     ).clip(lower=0, upper=10)
@@ -144,8 +146,12 @@ def train_and_evaluate(states, model_path, report_path):
     # Conditional future trajectory heads predict remaining runs and wickets.
     future_runs_model = _fit_regressor(train_x, frame.loc[train, "future_runs"].to_numpy(float), cat_features, seed=44)
     future_wickets_model = _fit_regressor(train_x, frame.loc[train, "future_wickets"].to_numpy(float), cat_features, seed=45)
+    next_runs_model = _fit_regressor(train_x, frame.loc[train, "runs_to_next_checkpoint"].to_numpy(float), cat_features, seed=46)
+    next_wickets_model = _fit_regressor(train_x, frame.loc[train, "wickets_to_next_checkpoint"].to_numpy(float), cat_features, seed=47)
     pred_runs = np.maximum(0, future_runs_model.predict(test_x))
     pred_wickets = np.clip(future_wickets_model.predict(test_x), 0, 10)
+    pred_next_runs = np.maximum(0, next_runs_model.predict(test_x))
+    pred_next_wickets = np.clip(next_wickets_model.predict(test_x), 0, 10)
 
     test_frame = frame.loc[test].reset_index(drop=True)
     y_test = labels[test_idx]
@@ -164,6 +170,12 @@ def train_and_evaluate(states, model_path, report_path):
             "future_runs_mae": float(mean_absolute_error(
                 test_frame.loc[mask, "future_runs"], pred_runs[mask]
             )),
+            "next_checkpoint_runs_mae": float(mean_absolute_error(
+                test_frame.loc[mask, "runs_to_next_checkpoint"], pred_next_runs[mask]
+            )),
+            "next_checkpoint_wickets_mae": float(mean_absolute_error(
+                test_frame.loc[mask, "wickets_to_next_checkpoint"], pred_next_wickets[mask]
+            )),
             "future_wickets_mae": float(mean_absolute_error(
                 test_frame.loc[mask, "future_wickets"], pred_wickets[mask]
             )),
@@ -177,6 +189,8 @@ def train_and_evaluate(states, model_path, report_path):
         "win_probability_calibrator": calibrator,
         "future_runs_regressor": future_runs_model,
         "future_wickets_regressor": future_wickets_model,
+        "next_checkpoint_runs_regressor": next_runs_model,
+        "next_checkpoint_wickets_regressor": next_wickets_model,
         "baseline_classifier": base_model,
         "baseline_calibrator": base_calibrator,
         "target_definition": "batting_team_won; probability is batting-side win probability at the selected innings checkpoint",
@@ -194,13 +208,15 @@ def train_and_evaluate(states, model_path, report_path):
         "team_context_test": _metrics(y_test, full_test),
         "future_runs_mae": float(mean_absolute_error(test_frame["future_runs"], pred_runs)),
         "future_wickets_mae": float(mean_absolute_error(test_frame["future_wickets"], pred_wickets)),
+        "next_checkpoint_runs_mae": float(mean_absolute_error(test_frame["runs_to_next_checkpoint"], pred_next_runs)),
+        "next_checkpoint_wickets_mae": float(mean_absolute_error(test_frame["wickets_to_next_checkpoint"], pred_next_wickets)),
         "checkpoint_segments": segment_report,
         "calibration_available": calibrator is not None,
         "production_ready": False,
         "limitations": [
             "No production integration; offline research artifact only.",
             "Team/opponent/venue categories require sample-count backoff at inference.",
-            "This first pass predicts batting-side match win and remaining innings runs/wickets; it does not yet provide calibrated quantile distributions.",
+            "This first pass predicts batting-side match win, next-checkpoint progression, and remaining innings runs/wickets; it does not yet provide calibrated quantile distributions.",
             "Rain/DLS, abandoned, super-over and incomplete matches require explicit abstention policy before any live use.",
         ],
     }
