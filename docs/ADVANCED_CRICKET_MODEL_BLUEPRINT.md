@@ -1,0 +1,195 @@
+# Advanced Cricket Prediction Model — Master Blueprint
+
+## 1. Scope lock
+
+This project improves the prediction model only. It must not change the existing fixtures, match list, team list, league list, data-provider configuration, website/UI, scheduler, Apps Script automation, deployment workflow, or unrelated product behaviour.
+
+Supported competitions and formats:
+- Men's and women's One Day Internationals (ODI) only. Domestic List A / domestic ODI competitions are excluded.
+- Men's and women's T20 Internationals.
+- T20 leagues already represented in the existing application and match feed. Do not add competitions or feeds as part of this model project.
+
+Explicitly excluded:
+- Test cricket (all forms).
+- Domestic ODI / List A.
+- New leagues, teams, fixture feeds, or providers.
+- Any assumption that a feature is available when the current feed does not supply it.
+
+The video supplied during discussion was an illustrative example only. It is not a model, source of rules, or source of numeric thresholds. Do not copy its league-specific figures or encode its examples as universal rules.
+
+## 2. Engineering principles
+
+1. Preserve the current production model and its artifacts until a replacement has passed offline evaluation and an explicit release decision.
+2. Build all new work on an isolated feature branch and draft PR.
+3. No production model artifact is overwritten during experimentation.
+4. Every feature must be available as-of the prediction timestamp. Never use post-match information in pre-match predictions.
+5. Missing, stale, contradictory, or low-confidence inputs must be represented explicitly; never fabricate or silently infer them.
+6. Separate format and competition context. International T20 and franchise/league T20 must not be treated as interchangeable without evidence.
+7. Evaluate chronologically, not with random train/test splitting.
+8. Compare against the current production baseline using identical eligible matches.
+9. Do not claim improvement unless reproducible evaluation demonstrates it.
+10. Keep runtime cost and inference latency compatible with the existing scheduled prediction workflow.
+
+## 3. Analysis domains and candidate features
+
+All features below are candidates, not promises that every data source currently exists. Each feature must pass source-availability, timestamp, coverage, leakage, and value checks before activation.
+
+### A. Match identity and competition context
+- Format: ODI International, T20 International, or an already-supported T20 league.
+- Gender / competition category where reliably available.
+- Match stage, scheduled overs, innings, neutral/home/away context.
+- Competition-specific baseline scoring and wicket rates.
+- Season and competition strength, with shrinkage for small samples.
+
+### B. Team strength and form
+- Recency-weighted team strength and Elo-style ratings.
+- Separate batting, bowling, and overall strength ratings.
+- Format-specific and competition-context ratings.
+- Recent form over multiple windows (for example 5/10/20 matches), with sample-size and opponent-strength adjustment.
+- Home/away/neutral performance.
+- Chasing versus defending performance.
+- Rest days, travel/load indicators only when reliable data exists.
+- Strength of schedule and opponent quality.
+
+### C. Batting intelligence
+- Runs, balls, strike rate, boundary rate, dot-ball rate.
+- Phase-specific performance: powerplay, middle overs, death overs.
+- Top/middle/lower-order contributions.
+- Partnership and wicket-loss patterns.
+- Performance against pace/spin and bowling styles where delivery data supports it.
+- Handedness matchups only with verified player metadata.
+- Pressure and chase-context performance, adjusted for opposition and venue.
+- Expected contribution and uncertainty for the available batting lineup.
+
+### D. Bowling intelligence
+- Wickets, economy, strike rate, dot-ball and boundary-concession rates.
+- Phase-specific performance and role suitability.
+- Pace/spin and style matchups where verified.
+- Bowling combinations and overs allocation patterns.
+- Death-over execution and powerplay wicket-taking.
+- Expected wickets and runs conceded, with uncertainty.
+
+### E. Player and lineup intelligence
+- Player form with recency decay and opponent/context adjustment.
+- Career and format/competition-specific skill estimates.
+- Player availability and confirmed playing XI only when provider-confirmed.
+- Batting position, bowling role, workload, and role changes when supported.
+- Replacement impact and lineup continuity.
+- Shrink sparse player samples toward team/competition priors.
+
+### F. Toss and innings strategy
+- Toss winner and decision, if confirmed.
+- Historical decision value conditioned on format, venue, weather/dew, and team strength.
+- Bat-first versus chase performance, adjusted for selection bias.
+- Toss must not be treated as a universal advantage.
+
+### G. Venue, pitch, and environment
+- Venue identity resolution and aliases.
+- Format-specific venue scoring and wicket distributions.
+- First-innings and chase baselines.
+- Boundary dimensions/pitch characteristics only when sourced reliably.
+- Weather, rain interruptions, humidity, temperature, wind, and dew only when available and time-aligned.
+- Venue samples must be size-adjusted; do not overfit small samples.
+
+### H. Ball-by-ball and innings phase intelligence
+- Powerplay, middle-over, and death-over run/wicket rates.
+- Over-by-over scoring, dot balls, boundaries, wickets, extras.
+- Last 3/5/10-over trends with context, not raw momentum assumptions.
+- Partnerships, wickets in hand, resources remaining, required rate.
+- Batter/bowler matchup sequences and bowling changes where delivery data exists.
+- Innings projection distributions, not only a single expected score.
+
+### I. Live match state (only if current feed supports it)
+- Current score, wickets, overs/balls, target, required rate.
+- Current batter/bowler and confirmed changes.
+- Remaining resources, partnership state, recent overs.
+- Dynamic win probability with calibrated uncertainty.
+- Live updates must use only events received by the prediction timestamp; stale scorecards must lower confidence or suppress updates.
+
+### J. Psychological-bias and decision-quality controls
+These are model governance controls, not claims that psychology can be directly measured:
+- Avoid favourite-team, reputation, recency, crowd/popularity, and overconfidence bias.
+- Do not let one over or one recent result dominate without statistical evidence.
+- Track model confidence separately from team popularity or market sentiment.
+- Detect unusual inputs and distribution shifts.
+- Do not convert narrative labels into features unless objectively defined and validated.
+
+### K. Data quality and uncertainty
+- Missingness indicators and source timestamps.
+- Player/team/venue identity confidence.
+- Duplicate, contradictory, delayed, and out-of-range record checks.
+- Provider/source reliability and coverage monitoring.
+- Out-of-distribution detection.
+- Prediction abstention / low-confidence flags when inputs are insufficient.
+
+## 4. Model architecture candidates
+
+Use a modular architecture; do not add every algorithm by default.
+
+1. Baseline: current production model, frozen and reproducible.
+2. Ratings layer: format/competition-aware Elo or related dynamic ratings.
+3. Tabular learners: current CatBoost and LightGBM, with carefully versioned feature schemas.
+4. Statistical layer: calibrated logistic / generalized additive or hierarchical models where they provide stable, interpretable signals.
+5. Innings/run model: expected runs and wicket distributions for relevant innings states, if ball-by-ball coverage supports it.
+6. Live state model: separate from pre-match model; only when live event data is adequate.
+7. Ensemble: combine only models that improve out-of-time validation and calibration.
+8. Calibration: probability calibration fitted on a temporally separate calibration period.
+9. Monitoring: data drift, feature drift, calibration drift, missingness, and model performance.
+
+Do not force a single shared model across ODI International, T20 International, and T20 leagues if separate or hierarchical models perform better. Competition-specific models must use enough data and be protected against sparse-sample overfit.
+
+## 5. Evaluation and release gates
+
+### Data splitting
+- Chronological train / validation / calibration / final test windows.
+- No random split for primary evaluation.
+- Group duplicate or repeated records for the same match.
+- All historical features must be computed as-of the match start / prediction timestamp.
+- Report results separately for ODI International, T20 International, and each sufficiently represented existing T20 league; also report a weighted overall view.
+
+### Metrics
+- Accuracy (secondary; threshold-dependent).
+- Log loss (primary probability quality).
+- Brier score.
+- Calibration curve / expected calibration error.
+- ROC-AUC as a supplementary ranking metric.
+- Coverage and abstention rate.
+- Segment metrics by format, competition, gender where applicable, venue coverage, and data completeness.
+
+### Acceptance gates
+- Same match cohort and same prediction cutoff for baseline and candidate.
+- No leakage in features or splits.
+- Candidate must improve primary probabilistic metrics or demonstrate a documented, statistically credible trade-off.
+- No material regression in any supported format/competition segment without explicit review.
+- Reproducible training, evaluation, and artifact metadata.
+- CI green and model artifact integrity verified.
+- Production replacement remains a separate, explicit release decision.
+
+## 6. Implementation sequence
+
+1. Inventory current feature schema, training data, model artifacts, prediction entry points, and available ball-by-ball sources.
+2. Build a data coverage matrix by format, competition, season, team, player, venue, and field.
+3. Implement a point-in-time feature pipeline with strict leakage tests.
+4. Add features in measured groups, recording source and coverage for each.
+5. Build reproducible chronological backtests and probability calibration.
+6. Compare candidates with the frozen production baseline.
+7. Add live-state modelling only if current feeds provide reliable ball-by-ball updates.
+8. Prepare a draft PR with evaluation evidence; do not merge or deploy a model replacement until the user explicitly approves the final release.
+
+## 7. Required artifacts before production replacement
+
+- Versioned feature schema and data dictionary.
+- Data coverage and source-quality report.
+- Reproducible training script/configuration.
+- Chronological backtest report with baseline comparison.
+- Calibration report.
+- Leakage and data-quality tests.
+- Model card documenting scope, limitations, and known blind spots.
+- Rollback instructions and immutable candidate artifact.
+- CI evidence showing all required checks green.
+
+## 8. Current repository observations to verify during implementation
+
+The initial repository review found existing CatBoost and LightGBM prediction artifacts, Elo-related logic, a historical match archive, and a separate match-context sidecar. Some context values (such as weather) are not automatically model features merely because they exist in a sidecar. The exact feature schema, training provenance, historical delivery coverage, and supported competition labels must be re-verified from source before implementation.
+
+This blueprint is a scope and engineering contract. It does not assert that every candidate feature is currently available or already integrated.
