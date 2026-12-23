@@ -395,7 +395,32 @@ def _history_features(prefix, rows):
     )
     for key in stat_keys:
         result[f"{prefix}_{key}_10"] = _avg(recent10, key)
+    result[f"{prefix}_chase_win_rate_10"] = _avg(
+        [row for row in recent10 if row.get("chase_win") is not None], "chase_win"
+    )
+    result[f"{prefix}_bat_first_win_rate_10"] = _avg(
+        [row for row in recent10 if row.get("bat_first_win") is not None], "bat_first_win"
+    )
     return result
+
+
+def _recency_features(prefix, rows, current_date):
+    current = date.fromisoformat(current_date)
+    previous_dates = [
+        date.fromisoformat(row["date"]) for row in rows if row.get("date")
+    ]
+    if not previous_dates:
+        return {
+            f"{prefix}_days_since_last_match": None,
+            f"{prefix}_matches_last_7_days": 0,
+            f"{prefix}_matches_last_30_days": 0,
+        }
+    deltas = [(current - previous).days for previous in previous_dates]
+    return {
+        f"{prefix}_days_since_last_match": deltas[-1],
+        f"{prefix}_matches_last_7_days": sum(1 for days in deltas if 0 < days <= 7),
+        f"{prefix}_matches_last_30_days": sum(1 for days in deltas if 0 < days <= 30),
+    }
 
 
 def build_chronological_training_rows(matches, k_factor=24.0):
@@ -465,6 +490,8 @@ def build_chronological_training_rows(matches, k_factor=24.0):
             row.update(_history_features("team2", history2))
             row.update(_history_features("team1_comp", comp_rows1))
             row.update(_history_features("team2_comp", comp_rows2))
+            row.update(_recency_features("team1", history1, match_date))
+            row.update(_recency_features("team2", history2, match_date))
             row["target_team1_win"] = actual
             output.append(row)
             pending_updates.append((match, key1, key2, pair, venue_key, actual, p1))
@@ -478,8 +505,23 @@ def build_chronological_training_rows(matches, k_factor=24.0):
             team1, team2 = match["teams"]
             stats1 = _team_match_stats(match, team1)
             stats2 = _team_match_stats(match, team2)
-            record1 = {"win": actual, **stats1, "date": match["date"]}
-            record2 = {"win": 1 - actual, **stats2, "date": match["date"]}
+            first_batting_team = (
+                match["innings"][0]["batting_team"] if match["innings"] else ""
+            )
+            team1_bat_first = team1 == first_batting_team
+            team2_bat_first = team2 == first_batting_team
+            record1 = {
+                "win": actual,
+                "bat_first_win": actual if team1_bat_first else None,
+                "chase_win": actual if not team1_bat_first else None,
+                **stats1, "date": match["date"],
+            }
+            record2 = {
+                "win": 1 - actual,
+                "bat_first_win": (1 - actual) if team2_bat_first else None,
+                "chase_win": (1 - actual) if not team2_bat_first else None,
+                **stats2, "date": match["date"],
+            }
             team_history[(*scope, key1)].append(record1)
             team_history[(*scope, key2)].append(record2)
             competition_history[(fmt, gender, match.get("competition", ""), key1)].append(record1)
