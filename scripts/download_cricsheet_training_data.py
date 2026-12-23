@@ -33,7 +33,7 @@ def load_scope():
     return json.loads(SCOPE_PATH.read_text(encoding="utf-8"))
 
 
-def fetch_archive(archive_name, attempts=3):
+def fetch_archive(archive_name, attempts=5):
     if "/" in archive_name or not archive_name.endswith(".zip"):
         raise ValueError(f"Invalid Cricsheet archive name: {archive_name!r}")
     last_error = None
