@@ -158,7 +158,15 @@ def _build_inference_profiles(frame):
     for columns, level in band_groups:
         for key, group in band_frame.groupby(columns, dropna=False, sort=False):
             key = key if isinstance(key, tuple) else (key,)
-            key_text = "|".join(str(value if pd.notna(value) else "__UNKNOWN__") for value in key)
+            key_parts = []
+            for column, value in zip(columns, key):
+                if pd.isna(value):
+                    key_parts.append("__UNKNOWN__")
+                elif column in {"innings", "checkpoint", "wickets"}:
+                    key_parts.append(str(int(value)))
+                else:
+                    key_parts.append(str(value))
+            key_text = "|".join(key_parts)
             if int(group["match_id"].nunique()) < 8:
                 continue
             runs = group["runs"].dropna()
