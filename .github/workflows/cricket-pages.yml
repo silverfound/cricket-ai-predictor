@@ -5,6 +5,9 @@ on:
     branches: [main]
   push:
     branches: [main, migration/github-actions-only]
+  workflow_run:
+    workflows: ["Checkpoint scenario model training"]
+    types: [completed]
 permissions:
   contents: read
   actions: read
@@ -39,7 +42,7 @@ jobs:
           test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
   build-and-upload:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     needs: validate
     runs-on: ubuntu-latest
     steps:
@@ -68,12 +71,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "main")) | first.id')"
-          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-            RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=schedule&status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id')"
-          fi
-          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-            RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "feature/checkpoint-scenario-engine")) | first.id')"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
+            RUN_ID="${{ github.event.workflow_run.id }}"
+          else
+            RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "main")) | first.id')"
+            if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+              RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=schedule&status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id')"
+            fi
+            if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+              RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "feature/checkpoint-scenario-engine")) | first.id')"
+            fi
           fi
           if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
             echo "No successful independent checkpoint-model training artifact is available; refusing to publish an incomplete snapshot."
@@ -83,6 +90,9 @@ jobs:
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
           test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
           test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+          fi
           if [ -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json ]; then
             echo "BROWSER_MODEL_AVAILABLE=true" >> "$GITHUB_ENV"
           else
@@ -129,7 +139,7 @@ jobs:
         with:
           path: _site
   deploy:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     needs: build-and-upload
     runs-on: ubuntu-latest
     environment:
