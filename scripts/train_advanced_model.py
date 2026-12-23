@@ -282,6 +282,120 @@ def train_and_evaluate(matches, output_path, report_path):
             and candidate_segment["accuracy"] >= baseline_segment["accuracy"] - 0.02
         )
 
+    # ODI has a smaller history pool than T20. Train a separately regularized
+    # specialist with a compact cricket-specific feature set before routing it.
+    odi_frame = frame[frame["format"].astype(str) == "ODI"].reset_index(drop=True)
+    odi_train_mask = odi_frame["match_date"] < pd.Timestamp("2024-01-01")
+    odi_cal_mask = (
+        (odi_frame["match_date"] >= pd.Timestamp("2024-01-01"))
+        & (odi_frame["match_date"] < pd.Timestamp("2025-01-01"))
+    )
+    odi_test_mask = odi_frame["match_date"] >= pd.Timestamp("2025-01-01")
+    odi_split_sizes = (
+        int(odi_train_mask.sum()), int(odi_cal_mask.sum()), int(odi_test_mask.sum())
+    )
+    odi_specialist = None
+    odi_specialist_report = {"available": False, "reason": "insufficient ODI chronological split"}
+    if min(odi_split_sizes) >= 100:
+        odi_train_indices = np.flatnonzero(odi_train_mask.to_numpy())
+        odi_cal_indices = np.flatnonzero(odi_cal_mask.to_numpy())
+        odi_test_indices = np.flatnonzero(odi_test_mask.to_numpy())
+        odi_labels = odi_frame["target_team1_win"].to_numpy(dtype=int)
+
+        odi_base_features = [
+            "gender", "venue", "team1", "team2", "toss_winner_team1", "toss_decision",
+            "team1_elo", "team2_elo", "h2h_team1_win_rate_10",
+            "venue_first_innings_runs_avg_10", "venue_bat_first_win_rate_10",
+            "venue_team1_win_rate_10", "venue_team2_win_rate_10",
+        ]
+        odi_team_suffixes = [
+            "win_rate_5", "win_rate_10", "runs_10", "wickets_lost_10", "run_rate_10",
+            "bowling_economy_10", "bowling_wickets_10", "bowling_dot_rate_10",
+            "powerplay_run_rate_10", "middle_run_rate_10", "death_run_rate_10",
+            "powerplay_wickets_10", "death_wickets_10",
+            "player_batting_strike_rate_10", "player_top_batter_runs_10",
+            "player_top_bowler_wickets_10", "player_top_bowler_economy_10",
+            "partnership_runs_avg_10", "partnership_top_runs_10",
+            "partnership_run_rate_avg_10", "bowling_extras_per_6_10",
+            "bowling_wides_per_6_10", "bowling_no_balls_per_6_10",
+            "chase_win_rate_10", "bat_first_win_rate_10",
+            "days_since_last_match", "matches_last_7_days", "matches_last_30_days",
+        ]
+        odi_features = [name for name in odi_base_features if name in odi_frame.columns]
+        for side in ("team1", "team2"):
+            odi_features.extend(
+                f"{side}_{suffix}" for suffix in odi_team_suffixes
+                if f"{side}_{suffix}" in odi_frame.columns
+            )
+        odi_features = list(dict.fromkeys(odi_features))
+        odi_categorical = [
+            name for name in ("gender", "venue", "team1", "team2", "toss_decision")
+            if name in odi_features
+        ]
+        odi_candidate_ensemble = _train_ensemble(
+            odi_frame, odi_features, odi_categorical, odi_train_indices, odi_labels,
+            iterations=300, depth=4, learning_rate=0.03, num_leaves=15,
+        )
+        odi_baseline_frame = _baseline_frame(odi_frame.to_dict("records"))
+        odi_baseline_ensemble = _train_ensemble(
+            odi_baseline_frame, list(odi_baseline_frame.columns),
+            list(BASELINE_CATEGORICAL), odi_train_indices, odi_labels,
+            iterations=300, depth=4, learning_rate=0.03, num_leaves=15,
+        )
+        odi_base_cal_raw = odi_baseline_ensemble["predict"](odi_cal_indices)
+        odi_base_test_raw = odi_baseline_ensemble["predict"](odi_test_indices)
+        odi_base_calibrator = _fit_calibrator(
+            odi_base_cal_raw, odi_labels[odi_cal_indices]
+        )
+        odi_base_test_cal = _apply_calibrator(odi_base_calibrator, odi_base_test_raw)
+        odi_candidate_cal_raw = odi_candidate_ensemble["predict"](odi_cal_indices)
+        odi_candidate_test_raw = odi_candidate_ensemble["predict"](odi_test_indices)
+        odi_candidate_calibrator = _fit_calibrator(
+            odi_candidate_cal_raw, odi_labels[odi_cal_indices]
+        )
+        odi_candidate_test_cal = _apply_calibrator(
+            odi_candidate_calibrator, odi_candidate_test_raw
+        )
+        odi_base_metrics = _metrics(odi_labels[odi_test_indices], odi_base_test_cal)
+        odi_candidate_metrics = _metrics(odi_labels[odi_test_indices], odi_candidate_test_cal)
+        odi_test_meta = odi_frame.iloc[odi_test_indices].reset_index(drop=True)
+        odi_gender_metrics = {}
+        odi_gender_routes = {}
+        for gender in sorted(odi_test_meta["gender"].astype(str).unique()):
+            mask = odi_test_meta["gender"].astype(str).eq(gender).to_numpy()
+            if int(mask.sum()) < 100:
+                continue
+            segment = {
+                "baseline": _metrics(odi_labels[odi_test_indices][mask], odi_base_test_cal[mask]),
+                "candidate": _metrics(odi_labels[odi_test_indices][mask], odi_candidate_test_cal[mask]),
+            }
+            odi_gender_metrics[gender] = segment
+            odi_gender_routes[gender] = (
+                "advanced_candidate" if is_segment_better(segment) else "current_production"
+            )
+        odi_specialist = {
+            "cat": odi_candidate_ensemble["cat"],
+            "lgb": odi_candidate_ensemble["lgb"],
+            "encoder": odi_candidate_ensemble["encoder"],
+            "calibrator": odi_candidate_calibrator,
+            "feature_columns": odi_features,
+            "categorical_columns": odi_categorical,
+        }
+        odi_specialist_report = {
+            "available": True,
+            "split": {
+                "train_matches": odi_split_sizes[0],
+                "calibration_matches": odi_split_sizes[1],
+                "test_matches": odi_split_sizes[2],
+            },
+            "baseline": odi_base_metrics,
+            "candidate": odi_candidate_metrics,
+            "gender_metrics": odi_gender_metrics,
+            "gender_routes": odi_gender_routes,
+            "feature_count": len(odi_features),
+            "features": odi_features,
+        }
+
     scope = json.loads((ROOT / "data" / "model_scope.json").read_text(encoding="utf-8"))
     all_t20_competitions = set(scope["existing_t20_leagues"])
     all_t20_competitions.update(
