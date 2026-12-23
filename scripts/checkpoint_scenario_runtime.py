@@ -239,7 +239,9 @@ def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
     )
     if "insufficient-history" in {batting_level, bowling_level, venue_level}:
         history_confidence = "limited"
-    elif profile_sample_min >= 30:
+    elif profile_sample_min >= 30 and all(
+        level == "team/opponent/venue" for level in (batting_level, bowling_level, venue_level)
+    ):
         history_confidence = "strong"
     else:
         history_confidence = "moderate"
