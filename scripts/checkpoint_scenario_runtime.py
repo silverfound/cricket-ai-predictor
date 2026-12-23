@@ -143,7 +143,7 @@ def _fixture_scope(match):
 
 
 def _team_name(value):
-    raw = re.sub(r"\\s+", " ", str(value or "").strip())
+    raw = re.sub(r"\s+", " ", str(value or "").strip())
     return canonical_team_name(raw) or raw
 
 
@@ -157,7 +157,7 @@ def _probability(artifact, row):
     model_features = list(artifact.get("categorical_features", [])) + list(artifact.get("numeric_features", []))
     # The trained schema order is categorical fields followed by numeric fields.
     frame = frame.reindex(columns=model_features)
-    raw = float(model.predict_proba(frame)[:, 1][0])
+    raw = float(np.asarray(model.predict_proba(frame), dtype=float)[:, 1][0])
     calibrator = artifact.get("win_probability_calibrator")
     if calibrator is not None:
         raw = float(calibrator.predict_proba(np.log(np.clip(raw, 1e-6, 1-1e-6) / np.clip(1-raw, 1e-6, 1)).reshape(1, 1))[:, 1][0])
@@ -250,7 +250,7 @@ def _overs(value):
     if value is None:
         return None
     text = str(value).strip().lower().replace("overs", "").replace("ov", "").strip()
-    match = re.search(r"(\\d+)(?:\\.(\\d+))?", text)
+    match = re.search(r"(\d+)(?:\.(\d+))?", text)
     if not match:
         return None
     whole = int(match.group(1))
@@ -264,7 +264,7 @@ def _score_parts(value):
     if isinstance(value, (int, float)):
         return int(value), None
     text = str(value or "")
-    match = re.search(r"(\\d+)\\s*/\\s*(\\d+)", text)
+    match = re.search(r"(\d+)\s*/\s*(\d+)", text)
     return (int(match.group(1)), int(match.group(2))) if match else (None, None)
 
 
@@ -281,7 +281,7 @@ def _scorecard_records(match):
             return
         innings_value = node.get("innings_number", node.get("inning_number", node.get("innings", node.get("inning", inherited_innings))))
         if isinstance(innings_value, str):
-            m = re.search(r"(?:innings?\\s*)?(1|2)", innings_value, re.I)
+            m = re.search(r"(?:innings?\s*)?(1|2)", innings_value, re.I)
             innings_value = int(m.group(1)) if m else inherited_innings
         try:
             innings_number = int(innings_value) if innings_value is not None else inherited_innings
@@ -300,7 +300,7 @@ def _scorecard_records(match):
                     wickets = parsed_wickets
         overs = node.get("overs", node.get("overs_completed", node.get("overs_str", node.get("o"))))
         if overs is None and isinstance(node.get("score"), str):
-            score_overs = re.search(r"\\((\\d+(?:\\.\\d+)?)\\s*(?:ov|overs)", node["score"], re.I)
+            score_overs = re.search(r"\((\d+(?:\.\d+)?)\s*(?:ov|overs)", node["score"], re.I)
             if score_overs:
                 overs = score_overs.group(1)
         if runs is not None and wickets is not None and overs is not None and team:
