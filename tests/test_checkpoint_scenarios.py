@@ -102,7 +102,7 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         from scripts.cricsheet_features import _time_window_features
         rows = [
             {"date": "2021-01-01", "win": 1, "run_rate": 7.0},
-            {"date": "2024-06-01", "win": 0, "run_rate": 5.0},
+            {"date": "2024-05-01", "win": 0, "run_rate": 5.0},
             {"date": "2025-01-01", "win": 1, "run_rate": 9.0},
         ]
         features = _time_window_features("team", rows, "2025-06-01")
