@@ -1,7 +1,9 @@
 """Train and chronologically evaluate a research-only advanced match winner model.
 
-The current production artifacts are loaded only as a frozen baseline. This script
-never overwrites them and never changes production inference.
+The comparison baseline is retrained with the current production 11-feature schema
+on the same historical cohort and chronological split. This avoids evaluating
+production artifacts on dates that may already have appeared in their unknown
+training set. No production artifact is overwritten.
 """
 from __future__ import annotations
 
@@ -25,24 +27,12 @@ ROOT = Path(__file__).resolve().parents[1]
 CATEGORICAL_FEATURES = (
     "format", "gender", "competition", "venue", "team1", "team2", "toss_decision",
 )
-METADATA_COLUMNS = {"match_id", "match_date", "target_team1_win"}
 BASELINE_CATEGORICAL = ("match_type", "team1", "team2", "venue", "toss_decision")
+METADATA_COLUMNS = {"match_id", "match_date", "target_team1_win"}
 
 
-def _feature_names(model):
-    for attribute in ("feature_names_", "feature_name_"):
-        value = getattr(model, attribute, None)
-        if value is not None and len(value):
-            return list(value)
-    method = getattr(model, "feature_name", None)
-    if callable(method):
-        value = method()
-        if value:
-            return list(value)
-    raise RuntimeError("Baseline model does not expose its trained feature names")
-
-
-def _baseline_frame(rows, mappings):
+def _baseline_frame(rows):
+    """Rebuild the production model's 11-feature schema from the same as-of rows."""
     values = []
     for row in rows:
         toss_winner = row.get("toss_winner_team1")
@@ -58,25 +48,15 @@ def _baseline_frame(rows, mappings):
             "team1_form": row.get("team1_win_rate_5") if row.get("team1_win_rate_5") is not None else 0.5,
             "team2_form": row.get("team2_win_rate_5") if row.get("team2_win_rate_5") is not None else 0.5,
             "h2h_team1_ratio": row.get("h2h_team1_win_rate_10") if row.get("h2h_team1_win_rate_10") is not None else 0.5,
-            "venue_form_t1": row.get("venue_team1_win_rate_10") if row.get("venue_team1_win_rate_10") is not None else 0.5,
-            "venue_form_t2": row.get("venue_team2_win_rate_10") if row.get("venue_team2_win_rate_10") is not None else 0.5,
         })
-    frame = pd.DataFrame(values)
-    for column in BASELINE_CATEGORICAL:
-        categories = [str(item) for item in mappings.get(column, [])]
-        if "__UNKNOWN__" not in categories:
-            categories.append("__UNKNOWN__")
-        known = set(categories)
-        normalized = [str(value) if str(value) in known else "__UNKNOWN__" for value in frame[column]]
-        frame[column] = pd.Categorical(normalized, categories=categories)
-    return frame
+    return pd.DataFrame(values)
 
 
 def _class_one_probability(model, frame):
     probabilities = np.asarray(model.predict_proba(frame), dtype=float)
     classes = list(model.classes_)
     if 1 not in classes:
-        raise RuntimeError(f"Baseline model has no class 1: {classes}")
+        raise RuntimeError(f"Model has no class 1: {classes}")
     return probabilities[:, classes.index(1)]
 
 
@@ -115,7 +95,7 @@ def _metrics(labels, probabilities):
     return result
 
 
-def _prepare_candidate_frames(frame, feature_columns, categorical_columns, encoder=None, fit=False):
+def _prepare_frames(frame, feature_columns, categorical_columns, encoder=None, fit=False):
     x = frame.loc[:, feature_columns].copy()
     for column in categorical_columns:
         x[column] = x[column].fillna("__UNKNOWN__").astype(str)
@@ -137,13 +117,58 @@ def _prepare_candidate_frames(frame, feature_columns, categorical_columns, encod
     return catboost_frame, lgb_frame, encoder
 
 
+def _train_ensemble(frame, feature_columns, categorical_columns, train_indices, labels):
+    _, _, encoder = _prepare_frames(
+        frame.loc[train_indices], feature_columns, categorical_columns, fit=True
+    )
+    x_cat, x_lgb, _ = _prepare_frames(
+        frame, feature_columns, categorical_columns, encoder=encoder, fit=False
+    )
+    cat_indices = [feature_columns.index(column) for column in categorical_columns]
+    y_train = labels[train_indices]
+
+    cat_model = CatBoostClassifier(
+        iterations=450, depth=6, learning_rate=0.04, loss_function="Logloss",
+        eval_metric="Logloss", l2_leaf_reg=4, random_seed=42,
+        verbose=False, allow_writing_files=False,
+    )
+    cat_model.fit(x_cat.loc[train_indices], y_train, cat_features=cat_indices)
+
+    lgb_model = LGBMClassifier(
+        n_estimators=450, learning_rate=0.035, num_leaves=31,
+        max_depth=-1, subsample=0.85, colsample_bytree=0.85,
+        reg_lambda=2.0, random_state=42, verbosity=-1,
+    )
+    lgb_model.fit(
+        x_lgb.loc[train_indices], y_train, categorical_feature=cat_indices
+    )
+
+    def predict(indices):
+        p_cat = _class_one_probability(cat_model, x_cat.loc[indices])
+        p_lgb = _class_one_probability(lgb_model, x_lgb.loc[indices])
+        return (p_cat + p_lgb) / 2.0
+
+    return {
+        "cat": cat_model,
+        "lgb": lgb_model,
+        "encoder": encoder,
+        "feature_columns": list(feature_columns),
+        "categorical_columns": list(categorical_columns),
+        "predict": predict,
+    }
+
+
 def train_and_evaluate(matches, output_path, report_path):
     rows = build_chronological_training_rows(matches)
     if len(rows) < 1000:
         raise RuntimeError(f"Insufficient in-scope completed matches for training: {len(rows)}")
     frame = pd.DataFrame(rows)
     frame["match_date"] = pd.to_datetime(frame["match_date"], errors="coerce")
-    frame = frame.dropna(subset=["match_date", "target_team1_win"]).sort_values("match_date", kind="mergesort").reset_index(drop=True)
+    frame = (
+        frame.dropna(subset=["match_date", "target_team1_win"])
+        .sort_values("match_date", kind="mergesort")
+        .reset_index(drop=True)
+    )
     frame["target_team1_win"] = frame["target_team1_win"].astype(int)
 
     train_mask = frame["match_date"] < pd.Timestamp("2024-01-01")
@@ -152,86 +177,57 @@ def train_and_evaluate(matches, output_path, report_path):
         & (frame["match_date"] < pd.Timestamp("2025-01-01"))
     )
     test_mask = frame["match_date"] >= pd.Timestamp("2025-01-01")
-    if min(int(train_mask.sum()), int(calibration_mask.sum()), int(test_mask.sum())) < 100:
+    split_sizes = (
+        int(train_mask.sum()), int(calibration_mask.sum()), int(test_mask.sum())
+    )
+    if min(split_sizes) < 100:
         raise RuntimeError(
             "Chronological split is too small: "
-            f"train={int(train_mask.sum())}, calibration={int(calibration_mask.sum())}, "
-            f"test={int(test_mask.sum())}"
+            f"train={split_sizes[0]}, calibration={split_sizes[1]}, test={split_sizes[2]}"
         )
 
-    feature_columns = [
+    train_indices = np.flatnonzero(train_mask.to_numpy())
+    calibration_indices = np.flatnonzero(calibration_mask.to_numpy())
+    test_indices = np.flatnonzero(test_mask.to_numpy())
+    labels = frame["target_team1_win"].to_numpy(dtype=int)
+
+    advanced_features = [
         column for column in frame.columns if column not in METADATA_COLUMNS
     ]
-    categorical_columns = [column for column in CATEGORICAL_FEATURES if column in feature_columns]
-    y = frame["target_team1_win"].to_numpy()
-    train_idx = frame.index[train_mask]
-    calibration_idx = frame.index[calibration_mask]
-    test_idx = frame.index[test_mask]
-    _, _, encoder = _prepare_candidate_frames(
-        frame.loc[train_idx], feature_columns, categorical_columns, fit=True
-    )
-    x_cat, x_lgb, _ = _prepare_candidate_frames(
-        frame, feature_columns, categorical_columns, encoder=encoder, fit=False
+    advanced_categorical = [
+        column for column in CATEGORICAL_FEATURES if column in advanced_features
+    ]
+    advanced_ensemble = _train_ensemble(
+        frame, advanced_features, advanced_categorical, train_indices, labels
     )
 
-    cat_indices = [feature_columns.index(column) for column in categorical_columns]
-    cat_model = CatBoostClassifier(
-        iterations=450, depth=6, learning_rate=0.04, loss_function="Logloss",
-        eval_metric="Logloss", l2_leaf_reg=4, random_seed=42,
-        verbose=False, allow_writing_files=False,
-    )
-    cat_model.fit(
-        x_cat.loc[train_idx], y[frame.index.get_indexer(train_idx)],
-        cat_features=cat_indices,
+    baseline_frame = _baseline_frame(frame.to_dict("records"))
+    baseline_features = list(baseline_frame.columns)
+    baseline_ensemble = _train_ensemble(
+        baseline_frame, baseline_features, list(BASELINE_CATEGORICAL),
+        train_indices, labels,
     )
 
-    lgb_model = LGBMClassifier(
-        n_estimators=450, learning_rate=0.035, num_leaves=31,
-        max_depth=-1, subsample=0.85, colsample_bytree=0.85,
-        reg_lambda=2.0, random_state=42, verbosity=-1,
-    )
-    lgb_model.fit(
-        x_lgb.loc[train_idx], y[frame.index.get_indexer(train_idx)],
-        categorical_feature=cat_indices,
-    )
-
-    def candidate_probability(indices):
-        p_cat = _class_one_probability(cat_model, x_cat.loc[indices])
-        p_lgb = _class_one_probability(lgb_model, x_lgb.loc[indices])
-        return (p_cat + p_lgb) / 2.0
-
-    candidate_cal_raw = candidate_probability(calibration_idx)
-    candidate_test_raw = candidate_probability(test_idx)
-    candidate_calibrator = _fit_calibrator(
-        candidate_cal_raw, frame.loc[calibration_idx, "target_team1_win"].to_numpy()
-    )
-    candidate_test_calibrated = _apply_calibrator(candidate_calibrator, candidate_test_raw)
-
-    baseline_models = joblib.load(ROOT / "cricket_ensemble_modern.joblib")
-    mappings = joblib.load(ROOT / "category_mappings.joblib")
-    baseline_features = _baseline_frame(frame.to_dict("records"), mappings)
-    baseline_cal_frame = baseline_features.iloc[calibration_idx].reset_index(drop=True)
-    baseline_test_frame = baseline_features.iloc[test_idx].reset_index(drop=True)
-
-    def baseline_probability(subset):
-        p_cat = _class_one_probability(
-            baseline_models["cat"], subset.loc[:, _feature_names(baseline_models["cat"])]
-        )
-        p_lgb = _class_one_probability(
-            baseline_models["lgb"], subset.loc[:, _feature_names(baseline_models["lgb"])]
-        )
-        return (p_cat + p_lgb) / 2.0
-
-    baseline_cal_raw = baseline_probability(baseline_cal_frame)
-    baseline_test_raw = baseline_probability(baseline_test_frame)
+    baseline_cal_raw = baseline_ensemble["predict"](calibration_indices)
+    baseline_test_raw = baseline_ensemble["predict"](test_indices)
     baseline_calibrator = _fit_calibrator(
-        baseline_cal_raw, frame.loc[calibration_idx, "target_team1_win"].to_numpy()
+        baseline_cal_raw, labels[calibration_indices]
     )
-    baseline_test_calibrated = _apply_calibrator(baseline_calibrator, baseline_test_raw)
-    labels = frame.loc[test_idx, "target_team1_win"].to_numpy()
+    baseline_test_calibrated = _apply_calibrator(
+        baseline_calibrator, baseline_test_raw
+    )
 
-    baseline_metrics = _metrics(labels, baseline_test_calibrated)
-    candidate_metrics = _metrics(labels, candidate_test_calibrated)
+    candidate_cal_raw = advanced_ensemble["predict"](calibration_indices)
+    candidate_test_raw = advanced_ensemble["predict"](test_indices)
+    candidate_calibrator = _fit_calibrator(
+        candidate_cal_raw, labels[calibration_indices]
+    )
+    candidate_test_calibrated = _apply_calibrator(
+        candidate_calibrator, candidate_test_raw
+    )
+
+    baseline_metrics = _metrics(labels[test_indices], baseline_test_calibrated)
+    candidate_metrics = _metrics(labels[test_indices], candidate_test_calibrated)
     improved = (
         candidate_metrics["log_loss"] < baseline_metrics["log_loss"]
         and candidate_metrics["brier_score"] < baseline_metrics["brier_score"]
@@ -239,38 +235,40 @@ def train_and_evaluate(matches, output_path, report_path):
     )
     report = {
         "scope": "International ODI, International T20, and Cricsheet-covered existing T20 leagues only",
+        "comparison": "Retrained current 11-feature CatBoost/LightGBM baseline vs advanced-feature CatBoost/LightGBM ensemble on identical chronological data splits.",
         "split": {
             "train_before": "2024-01-01",
             "calibration": "2024-01-01 through 2024-12-31",
             "test_from": "2025-01-01",
-            "train_matches": int(train_mask.sum()),
-            "calibration_matches": int(calibration_mask.sum()),
-            "test_matches": int(test_mask.sum()),
-            "first_test_date": str(frame.loc[test_idx, "match_date"].min().date()),
-            "last_test_date": str(frame.loc[test_idx, "match_date"].max().date()),
+            "train_matches": split_sizes[0],
+            "calibration_matches": split_sizes[1],
+            "test_matches": split_sizes[2],
+            "first_test_date": str(frame.loc[test_indices, "match_date"].min().date()),
+            "last_test_date": str(frame.loc[test_indices, "match_date"].max().date()),
         },
         "baseline_calibrated": baseline_metrics,
         "candidate_calibrated": candidate_metrics,
         "candidate_improved": bool(improved),
-        "feature_count": len(feature_columns),
-        "features": feature_columns,
-        "categorical_features": categorical_columns,
+        "baseline_feature_count": len(baseline_features),
+        "candidate_feature_count": len(advanced_features),
+        "candidate_features": advanced_features,
+        "categorical_features": advanced_categorical,
         "notes": [
-            "All features are computed from strictly earlier match dates; same-day outcomes are applied only after same-day feature rows are built.",
-            "Both baseline and candidate are calibrated on the same chronological calibration period.",
-            "The frozen production estimators are evaluated on a reconstructed as-of feature frame from the same historical cohort; this is a controlled model comparison, not a claim that every historical provider snapshot is exactly reproducible.",
+            "All features use strictly earlier match dates; same-day outcomes are applied only after same-day feature rows are built.",
+            "Both models use the same train, calibration, and final test matches and are calibrated on the same 2024 period.",
+            "The original production model artifacts were not used for test metrics because their historical training cutoff is not documented in the repository; the 11-feature baseline is retrained on the same chronological split to prevent test leakage.",
             "This is an offline research artifact only; it is not connected to production inference.",
         ],
     }
 
     artifact = {
         "model_type": "advanced_cricsheet_ensemble_candidate",
-        "cat": cat_model,
-        "lgb": lgb_model,
-        "lgb_encoder": encoder,
+        "cat": advanced_ensemble["cat"],
+        "lgb": advanced_ensemble["lgb"],
+        "lgb_encoder": advanced_ensemble["encoder"],
         "calibrator": candidate_calibrator,
-        "feature_columns": feature_columns,
-        "categorical_columns": categorical_columns,
+        "feature_columns": advanced_features,
+        "categorical_columns": advanced_categorical,
         "metrics": report,
         "source": "Cricsheet ODC-BY 1.0",
     }
@@ -281,7 +279,8 @@ def train_and_evaluate(matches, output_path, report_path):
     print("ADVANCED_MODEL_BASELINE=" + json.dumps(baseline_metrics, sort_keys=True))
     print("ADVANCED_MODEL_CANDIDATE=" + json.dumps(candidate_metrics, sort_keys=True))
     print("ADVANCED_MODEL_CANDIDATE_IMPROVED=" + str(bool(improved)).upper())
-    print("ADVANCED_MODEL_FEATURE_COUNT=" + str(len(feature_columns)))
+    print("ADVANCED_MODEL_BASELINE_FEATURE_COUNT=" + str(len(baseline_features)))
+    print("ADVANCED_MODEL_FEATURE_COUNT=" + str(len(advanced_features)))
     print("ADVANCED_MODEL_REPORT=" + str(report_path))
     print("ADVANCED_MODEL_ARTIFACT=" + str(output_path))
     return report
