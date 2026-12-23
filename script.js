@@ -581,8 +581,8 @@ function renderIlmiCaptainEditor(team1, team2, value1 = "", value2 = "") {
 }
 
 function transliterateIlmiCaptainName(value) {
-    return String(value || "").trim().split(/([\\s,.'’()&/-]+)/).map(part => {
-        if (!part || /^[\\s,.'’()&/-]+$/.test(part)) return part;
+    return String(value || "").trim().split(/([\s,.'’()&/-]+)/).map(part => {
+        if (!part || /^[\s,.'’()&/-]+$/.test(part)) return part;
         return transliterateIlmiCaptainWord(part);
     }).join("");
 }
@@ -2322,7 +2322,7 @@ async function runManualCheckpointPrediction() {
         return value === true || value === 1 || ['true','yes','1'].includes(String(value || '').toLowerCase());
     });
     const statusText = [context.match?.status,context.match?.status_note,context.match?.status_str,context.match?.result_text].join(' ').toLowerCase();
-    if (blocked || /dls|duckworth|super\s+over|revised\\s+target|rain[- ]reduced|overs[- ]reduced|abandoned|no\s+result|cancelled|canceled/.test(statusText)) {
+    if (blocked || /dls|duckworth|super\s+over|revised\s+target|rain[- ]reduced|overs[- ]reduced|abandoned|no\s+result|cancelled|canceled/.test(statusText)) {
         result.innerHTML = '<span style="color:#fbbf24;">DLS, revised, shortened, abandoned ya super-over conditions ke liye naya model prediction nahi deta.</span>'; return;
     }
     const storageKey = checkpointManualStorageKey(context.matchId);
