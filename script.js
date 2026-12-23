@@ -2325,6 +2325,11 @@ async function runManualCheckpointPrediction() {
     if (blocked || /dls|duckworth|super\s+over|revised\s+target|rain[- ]reduced|overs[- ]reduced|abandoned|no\s+result|cancelled|canceled/.test(statusText)) {
         result.innerHTML = '<span style="color:#fbbf24;">DLS, revised, shortened, abandoned ya super-over conditions ke liye naya model prediction nahi deta.</span>'; return;
     }
+    if (wickets >= 10) {
+        result.innerHTML = '<b style="color:#7dd3fc;">Innings complete</b><p>' +
+            escapeScenarioText(innings === 2 ? battingTeam + ' all out ho gayi; match result check karein.' : 'First innings all out hai. Target confirm karke second innings ka score enter karein.') +
+            '</p><small style="color:#94a3b8;">Completed innings par speculative probability nahi dikhayi jati.</small>'; return;
+    }
     const storageKey = checkpointManualStorageKey(context.matchId);
     const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
     const manual = { innings, batting_team: battingTeam, checkpoint, runs, wickets, target: innings === 2 ? target : null,
@@ -2368,7 +2373,8 @@ async function runManualCheckpointPrediction() {
             '<p style="margin:7px 0 0;color:#cbd5e1;">Score: ' + runs + '/' + wickets + ' after ' + checkpoint +
             ' overs | CRR ' + (runs / checkpoint).toFixed(2) + (innings === 2 ? ' | Target ' + target + ' | RRR ' + requiredRate : '') + '</p>' +
             '<p style="margin:5px 0 0;color:#94a3b8;">Elo-implied batting probability: ' + prediction.elo_batting_probability.toFixed(2) +
-            '% | History confidence: ' + confidence + ' | Samples (bat/bowl/venue): ' + samples.join('/') + '</p>' +
+            '% | Elo points (bat/bowl): ' + prediction.batting_elo_points.toFixed(1) + '/' + prediction.bowling_elo_points.toFixed(1) +
+            ' | History confidence: ' + confidence + ' | Samples (bat/bowl/venue): ' + samples.join('/') + '</p>' +
             '<small style="color:#64748b;">Manual input saved on this device. Model probabilities are estimates, not guarantees.</small></div>';
     } catch (_) {
         result.innerHTML = '<span style="color:#fbbf24;">Browser model abhi available nahi. Score phone par save ho gaya; model file publish hone ke baad dobara Calculate karein.</span>';
