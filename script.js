@@ -1842,8 +1842,8 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
         root.innerHTML = title + '<p style="margin:6px 0 0;color:#94a3b8;">Naya model ka snapshot abhi available nahi.</p>';
         return;
     }
-    if (payload.status === "unsupported_competition") {
-        root.innerHTML = title + '<p style="margin:6px 0 0;color:#fbbf24;">' + escapeScenarioText(payload.message || "Is competition ke liye verified history available nahi.") + '</p>';
+    if (payload.status === "unsupported_competition" || payload.status === "unsupported_match_conditions" || payload.status === "unavailable") {
+        root.innerHTML = title + '<p style="margin:6px 0 0;color:#fbbf24;">' + escapeScenarioText(payload.message || "Is match ke liye verified scenario input available nahi.") + '</p>';
         return;
     }
     if (payload.status === "waiting_for_toss") {
