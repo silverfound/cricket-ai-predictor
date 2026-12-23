@@ -14,7 +14,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from catboost import CatBoostClassifier, Pool
+from catboost import CatBoostClassifier, CatBoostRegressor, Pool
 from sklearn.feature_extraction import DictVectorizer
 from sklearn.linear_model import LogisticRegression
 
@@ -32,6 +32,26 @@ def _row_dict(row):
         value = str(row.get(name) if pd.notna(row.get(name)) else "__UNKNOWN__")
         values[f"cat|{name}|{value}"] = 1.0
     for name in NUMERIC:
+        value = pd.to_numeric(pd.Series([row.get(name)]), errors="coerce").iloc[0]
+        values[f"num|{name}"] = float(value) if pd.notna(value) else -1.0
+    return values
+
+
+# First-innings projections are generated before any live score exists.
+# Exclude every in-progress score field; retain only fixture, toss, checkpoint,
+# Elo, historical team/opponent/venue and competition context.
+PROJECTION_NUMERIC = [name for name in NUMERIC if name not in {
+    "innings", "runs", "wickets", "run_rate", "overs_remaining",
+    "target", "runs_required", "required_rate",
+}]
+
+
+def _projection_row_dict(row):
+    values = {}
+    for name in CATEGORICAL:
+        value = str(row.get(name) if pd.notna(row.get(name)) else "__UNKNOWN__")
+        values[f"cat|{name}|{value}"] = 1.0
+    for name in PROJECTION_NUMERIC:
         value = pd.to_numeric(pd.Series([row.get(name)]), errors="coerce").iloc[0]
         values[f"num|{name}"] = float(value) if pd.notna(value) else -1.0
     return values
@@ -105,6 +125,54 @@ def export_browser_model(states_path, research_artifact_path, output_path):
     if max_raw_error > 1e-10:
         raise RuntimeError(f"Browser JSON parity failed: max raw probability error {max_raw_error}")
 
+    # Train a separate pre-innings model for cumulative first-innings runs
+    # at each approved checkpoint. No current score/wicket fields are inputs.
+    first_innings = pd.to_numeric(frame["innings"], errors="coerce").eq(1)
+    projection_train = train & first_innings
+    projection_calibration = calibration & first_innings
+    projection_test = test & first_innings
+    projection_counts = {"train_states": int(projection_train.sum()),
+                         "calibration_states": int(projection_calibration.sum()),
+                         "test_states": int(projection_test.sum())}
+    if min(projection_counts.values()) < 500:
+        raise RuntimeError(f"Insufficient first-innings projection states: {projection_counts}")
+    projection_vectorizer = DictVectorizer(sparse=True, sort=True)
+    px_train = projection_vectorizer.fit_transform(
+        [_projection_row_dict(row) for row in frame.loc[projection_train].to_dict("records")])
+    px_test = projection_vectorizer.transform(
+        [_projection_row_dict(row) for row in frame.loc[projection_test].to_dict("records")])
+    projection_names = projection_vectorizer.get_feature_names_out().tolist()
+    projection_y_train = pd.to_numeric(frame.loc[projection_train, "runs"], errors="coerce").to_numpy(float)
+    projection_y_test = pd.to_numeric(frame.loc[projection_test, "runs"], errors="coerce").to_numpy(float)
+    projection_model = CatBoostRegressor(iterations=700, depth=7, learning_rate=0.035,
+                                         loss_function="RMSE", eval_metric="MAE",
+                                         l2_leaf_reg=6, random_seed=143, verbose=False,
+                                         allow_writing_files=False, thread_count=-1)
+    projection_model.fit(Pool(px_train, projection_y_train, feature_names=projection_names))
+    projection_predictions = np.maximum(0.0, projection_model.predict(px_test))
+    projection_mae = float(np.mean(np.abs(projection_y_test - projection_predictions)))
+    projection_rmse = float(np.sqrt(np.mean((projection_y_test - projection_predictions) ** 2)))
+    with tempfile.TemporaryDirectory() as directory:
+        projection_path = Path(directory) / "first_innings_projection.json"
+        projection_model.save_model(str(projection_path), format="json")
+        projection_json = json.loads(projection_path.read_text(encoding="utf-8"))
+    projection_info = projection_json.get("features_info") or {}
+    if projection_info.get("categorical_features") or projection_info.get("ctrs"):
+        raise RuntimeError("First-innings projection export unexpectedly contains categorical CTR features")
+    projection_sample = px_test[:min(128, px_test.shape[0])].toarray()
+    expected_projection = projection_model.predict(px_test[:len(projection_sample)])
+    json_projection = np.asarray([_json_raw_probability(projection_json, row) for row in projection_sample])
+    projection_parity_error = float(np.max(np.abs(expected_projection - json_projection))) if len(projection_sample) else 0.0
+    if projection_parity_error > 1e-8:
+        raise RuntimeError(f"First-innings projection JSON parity failed: {projection_parity_error}")
+    projection_vocab, projection_numeric_indices = {}, {}
+    for feature, index in projection_vectorizer.vocabulary_.items():
+        if feature.startswith("cat|"):
+            _, name, value = feature.split("|", 2)
+            projection_vocab.setdefault(name, {})[value] = int(index)
+        elif feature.startswith("num|"):
+            projection_numeric_indices[feature[4:]] = int(index)
+
     vocab, numeric_indices = {}, {}
     for feature, index in vectorizer.vocabulary_.items():
         if feature.startswith("cat|"):
@@ -121,6 +189,20 @@ def export_browser_model(states_path, research_artifact_path, output_path):
         "model_type": "checkpoint_scenario_browser_numeric_v1",
         "features": {"count": len(names), "categorical_indices": vocab, "numeric_indices": numeric_indices},
         "model": model_json,
+        "first_innings_projection": {
+            "features": {"count": len(projection_names),
+                         "categorical_indices": projection_vocab,
+                         "numeric_indices": projection_numeric_indices},
+            "model": projection_json,
+            "validation": {"chronological_split": {"train_before": "2024-01-01",
+                                                       "calibration": "2024 calendar year",
+                                                       "test_from": "2025-01-01", **projection_counts},
+                           "test_mae_runs": projection_mae,
+                           "test_rmse_runs": projection_rmse,
+                           "json_parity_max_abs_error": projection_parity_error,
+                           "test_states": int(len(projection_y_test))},
+            "target_definition": "Cumulative first-innings runs at the selected checkpoint, predicted before the innings starts using fixture, toss, Elo and historical context only."
+        },
         "calibrator": calibration_data,
         "inference_profiles": research["inference_profiles"],
         "validation": {
