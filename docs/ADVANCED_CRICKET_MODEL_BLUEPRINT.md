@@ -316,3 +316,22 @@ The engine should estimate a **conditional future trajectory** from each checkpo
 - Automatic predictions at every over.
 - New live data providers or fixture/competition additions.
 - Replacing the existing pre-match model merely because the scenario engine has been specified.
+
+## 11. Side-by-side model and Elo comparison (user-approved)
+
+The existing production model must remain active and visible. The new research models are additional comparison candidates, not replacements. No model is promoted, hidden, or substituted automatically.
+
+For each eligible match, display/report these as separate, clearly labelled outputs:
+
+1. **Existing production model** — its current match-winning probability, unchanged.
+2. **Elo rating** — each team's current format/competition-aware Elo points, plus the Elo-implied win probability. Elo points are a team-strength rating; the implied probability is a separate quantity.
+3. **New AI scenario model** — its calibrated win probability at the applicable fixed checkpoint, with the batting/innings state and target context shown.
+4. **Model performance** — historical out-of-time accuracy, log loss, Brier score, calibration, and evaluation sample count for each model/route. Report by format, competition, innings, and checkpoint where sample size permits.
+
+Never label a 65% match-win probability as a model accuracy score. Match-specific probability and historical model performance must remain visually and statistically distinct.
+
+The offline research report must compare the frozen existing-production prediction (where historical predictions or reproducible artifacts permit a faithful replay), Elo-implied probability, and the new scenario model on the same eligible match/state cohort and prediction cutoff. If the original production model cannot be faithfully replayed for a historical cohort, state that limitation and do not present a retrained proxy as the actual production model.
+
+For the first innings, Elo is a team-strength prior/context signal; the scenario engine's checkpoint probability must still respond to score, wickets, innings, opponent, venue, competition, and toss. For the chase, the scenario probability must additionally condition on the actual target and current chase state.
+
+Keep all three views side-by-side in research outputs first. Any later application/UI presentation or production inference integration requires a separate explicit approval. The current production model, artifacts, and inference route remain untouched.
