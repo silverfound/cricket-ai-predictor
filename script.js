@@ -1905,7 +1905,7 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
     document.getElementById('post-toss-area').style.display = 'none';
     document.getElementById('ilmi-area').style.display = 'none'; 
     window.ilmiTossBaseState = null;
-    document.getElementById('toss-winner').innerHTML = `<option value="${t1}">${t1}</option><option value="${t2}">${t2}</option>`;
+    document.getElementById('toss-winner').innerHTML = `<option value="">Select actual toss winner</option><option value="${t1}">${t1}</option><option value="${t2}">${t2}</option>`;
     const actualToss = predictionData.actual_toss || null;
     if (actualToss?.winner && [t1, t2].includes(actualToss.winner)) {
         document.getElementById('toss-winner').value = actualToss.winner;
