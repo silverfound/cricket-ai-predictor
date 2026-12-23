@@ -213,6 +213,26 @@ def train_and_evaluate(states, model_path, report_path):
             )),
         }
 
+    competition_segment_report = {}
+    for (fmt, competition, innings, checkpoint), group in test_frame.groupby(
+        ["format", "competition", "innings", "checkpoint"]
+    ):
+        mask = (
+            test_frame["format"].eq(fmt)
+            & test_frame["competition"].eq(competition)
+            & test_frame["innings"].eq(innings)
+            & test_frame["checkpoint"].eq(checkpoint)
+        ).to_numpy()
+        if int(mask.sum()) < 30:
+            continue
+        competition_segment_report[
+            f"{fmt}|{competition}|innings{innings}|over{checkpoint}"
+        ] = {
+            "elo_rating": _metrics(y_test[mask], elo_test[mask]),
+            "state_only_baseline": _metrics(y_test[mask], base_test[mask]),
+            "team_context_model": _metrics(y_test[mask], full_test[mask]),
+        }
+
     artifacts = {
         "model_type": "checkpoint_scenario_research_only",
         "categorical_features": CATEGORICAL,
@@ -254,6 +274,7 @@ def train_and_evaluate(states, model_path, report_path):
         "next_checkpoint_runs_mae": float(mean_absolute_error(test_frame["runs_to_next_checkpoint"], pred_next_runs)),
         "next_checkpoint_wickets_mae": float(mean_absolute_error(test_frame["wickets_to_next_checkpoint"], pred_next_wickets)),
         "checkpoint_segments": segment_report,
+        "competition_checkpoint_segments": competition_segment_report,
         "calibration_available": calibrator is not None,
         "production_ready": False,
         "limitations": [
