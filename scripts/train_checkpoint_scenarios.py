@@ -20,6 +20,17 @@ CATEGORICAL = ["format", "gender", "competition", "venue", "batting_team", "bowl
 NUMERIC = [
     "innings", "checkpoint", "runs", "wickets", "run_rate", "overs_remaining",
     "target", "runs_required", "required_rate", "toss_winner_batting",
+    "batting_elo", "bowling_elo", "batting_recent_win_rate_5",
+    "batting_recent_win_rate_10", "batting_recent_runs_10",
+    "batting_recent_wickets_lost_10", "batting_recent_run_rate_10",
+    "batting_recent_powerplay_run_rate_10", "batting_recent_middle_run_rate_10",
+    "batting_recent_death_run_rate_10", "bowling_recent_economy_10",
+    "bowling_recent_wickets_10", "bowling_recent_dot_rate_10",
+    "bowling_recent_death_wickets_10", "bowling_recent_death_run_rate_10",
+    "batting_comp_recent_runs_10", "batting_comp_recent_run_rate_10",
+    "bowling_comp_recent_economy_10", "bowling_comp_recent_wickets_10",
+    "venue_first_innings_runs_avg_10", "venue_bat_first_win_rate_10",
+    "matchup_win_rate_10",
 ]
 TARGETS = ["batting_team_won", "future_runs", "future_wickets"]
 
