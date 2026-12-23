@@ -232,6 +232,17 @@ def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
         )
     if validation_metrics is None:
         validation_scope = "not enough historical test samples"
+    profile_sample_min = min(
+        int(batting.get("sample_matches", 0)),
+        int(bowling.get("sample_matches", 0)),
+        int(venue_profile.get("sample_matches", 0)),
+    )
+    if "insufficient-history" in {batting_level, bowling_level, venue_level}:
+        history_confidence = "limited"
+    elif profile_sample_min >= 30:
+        history_confidence = "strong"
+    else:
+        history_confidence = "moderate"
     result = {
         "batting_team": batting_team, "bowling_team": bowling_team,
         "batting_team_elo": round(batting_elo, 1),
@@ -245,7 +256,7 @@ def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
         "innings": int(innings), "checkpoint": int(checkpoint),
         "runs": int(runs), "wickets": int(wickets), "target": int(target) if target else None,
         "required_rate": round(required_rate, 2) if target else None,
-        "confidence": "strong" if min(batting_level != "insufficient-history", bowling_level != "insufficient-history", venue_level != "insufficient-history") else "limited",
+        "confidence": history_confidence,
         "history_backoff": {
             "batting": batting_level, "bowling": bowling_level,
             "venue": venue_level, "matchup": matchup_level,
