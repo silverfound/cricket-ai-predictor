@@ -59,9 +59,9 @@
     const checkpoint = Number(state.checkpoint), innings = Number(state.innings);
     const runs = Number(state.runs), wickets = Number(state.wickets);
     const oversRemaining = Math.max(0, (fmt === 'ODI' ? 50 : 20) - checkpoint);
-    const target = innings === 2 && Number(state.target) > 0 ? Number(state.target) : -1;
-    const runsRequired = innings === 2 && target > 0 ? Math.max(0, target - runs) : -1;
-    const requiredRate = innings === 2 && target > 0 && oversRemaining > 0 ? runsRequired / oversRemaining : -1;
+    const target = innings === 2 && Number(state.target) > 0 ? Number(state.target) : 0;
+    const runsRequired = innings === 2 && target > 0 ? Math.max(0, target - runs) : 0;
+    const requiredRate = innings === 2 && target > 0 && oversRemaining > 0 ? runsRequired / oversRemaining : 0;
     const numeric = {
       innings, checkpoint, runs, wickets, run_rate: checkpoint > 0 ? runs / checkpoint : 0,
       overs_remaining: oversRemaining, target, runs_required: runsRequired, required_rate: requiredRate,

@@ -9,6 +9,7 @@ from scripts.checkpoint_scenario_runtime import (
 
 class DummyClassifier:
     def predict_proba(self, frame):
+        self.last_frame = frame.copy()
         return [[0.35, 0.65]]
 
 
@@ -41,6 +42,20 @@ class CheckpointRuntimeTests(unittest.TestCase):
             prediction["batting_team_probability"] + prediction["bowling_team_probability"],
             100.0,
         )
+
+
+    def test_first_innings_target_features_use_training_zero_values(self):
+        artifact = self.artifact()
+        predict_checkpoint_state(
+            artifact, fmt="T20_LEAGUE", gender="male", competition="Indian Premier League",
+            venue="Mumbai", batting_team="Mumbai Indians", bowling_team="Chennai Super Kings",
+            season=2026, toss_decision="bat", toss_winner="Mumbai Indians",
+            innings=1, checkpoint=6, runs=45, wickets=1,
+        )
+        row = artifact["classifier"].last_frame.iloc[0]
+        self.assertEqual(float(row["target"]), 0.0)
+        self.assertEqual(float(row["runs_required"]), 0.0)
+        self.assertEqual(float(row["required_rate"]), 0.0)
 
     def test_scorecard_parser_keeps_completed_over_snapshot(self):
         match = {

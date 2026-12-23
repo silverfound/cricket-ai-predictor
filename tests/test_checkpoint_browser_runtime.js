@@ -13,6 +13,9 @@ const state = { fmt:'ODI', gender:'male', competition:'International ODI', venue
 const built = runtime.checkpointFeatureVector(bundle, state);
 assert.equal(built.vector[0], 1); assert.equal(built.vector[1], 30);
 assert.equal(built.numeric.run_rate, 6); assert.equal(built.numeric.overs_remaining, 20);
+assert.equal(built.numeric.target, 0);
+assert.equal(built.numeric.runs_required, 0);
+assert.equal(built.numeric.required_rate, 0);
 const prediction = runtime.predictCheckpoint(bundle, state);
 assert.ok(prediction.batting_team_probability > 50);
 assert.ok(Math.abs(prediction.batting_team_probability + prediction.bowling_team_probability - 100) < 1e-9);

@@ -183,8 +183,8 @@ def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
     total_overs = 20 if fmt in {"T20", "T20I", "T20_LEAGUE"} else 50
     overs_remaining = max(0.0, total_overs - float(checkpoint))
     target = float(target or 0)
-    runs_required = max(0.0, target - float(runs)) if int(innings) == 2 and target else -1.0
-    required_rate = (runs_required / overs_remaining) if overs_remaining > 0 and int(innings) == 2 and target else -1.0
+    runs_required = max(0.0, target - float(runs)) if int(innings) == 2 and target else 0.0
+    required_rate = (runs_required / overs_remaining) if overs_remaining > 0 and int(innings) == 2 and target else 0.0
     profiles = artifact["inference_profiles"]
     base = (fmt, gender, competition)
     batting_key = _key(*base, batting_team)
@@ -204,7 +204,7 @@ def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
         "toss_decision": toss_decision or "__UNKNOWN__",
         "innings": int(innings), "checkpoint": int(checkpoint), "runs": float(runs),
         "wickets": float(wickets), "run_rate": float(runs) / float(checkpoint) if checkpoint else 0.0,
-        "overs_remaining": overs_remaining, "target": target if int(innings) == 2 and target else -1.0,
+        "overs_remaining": overs_remaining, "target": target if int(innings) == 2 and target else 0.0,
         "runs_required": runs_required, "required_rate": required_rate,
         "toss_winner_batting": int(bool(toss_winner and batting_team.casefold() == toss_winner.casefold())),
     }
