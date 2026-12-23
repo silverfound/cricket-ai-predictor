@@ -1,0 +1,384 @@
+"""Leakage-safe feature extraction for scoped Cricsheet ball-by-ball matches.
+
+This module is research-only: it does not change production inference or artifacts.
+It accepts only International ODI, International T20, and explicitly allowlisted
+T20 leagues. Test and domestic one-day matches are rejected.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date
+from statistics import mean
+
+try:
+    from scripts.team_identity import history_team_key
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":
+        raise
+    from team_identity import history_team_key
+
+
+BOWLER_CREDITED_WICKETS = {
+    "bowled", "caught", "caught and bowled", "lbw", "stumped", "hit wicket",
+}
+PHASE_NAMES = ("powerplay", "middle", "death")
+
+
+def _int(value, default=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _phase(over_number, match_format):
+    if match_format == "ODI":
+        if over_number < 10:
+            return "powerplay"
+        if over_number < 40:
+            return "middle"
+        return "death"
+    if over_number < 6:
+        return "powerplay"
+    if over_number < 15:
+        return "middle"
+    return "death"
+
+
+def _new_phase():
+    return {
+        "runs": 0, "wickets": 0, "legal_balls": 0,
+        "dots": 0, "boundaries": 0,
+    }
+
+
+def extract_innings_summary(innings, match_format, balls_per_over=6):
+    """Summarize one innings without discarding delivery-level distinctions."""
+    batting_team = str(innings.get("team") or "")
+    overs = innings.get("overs") or []
+    result = {
+        "batting_team": batting_team,
+        "runs": 0, "wickets": 0, "legal_balls": 0,
+        "extras": 0, "fours": 0, "sixes": 0, "dots": 0,
+        "bowler_runs_conceded": 0, "bowler_legal_balls": 0,
+        "bowler_dots": 0, "bowler_wickets": 0, "bowler_boundaries": 0,
+        "phases": {name: _new_phase() for name in PHASE_NAMES},
+        "batters": {}, "bowlers": {}, "partnerships": [],
+    }
+    partnership_runs = 0
+    partnership_balls = 0
+
+    for over in overs:
+        over_number = _int(over.get("over"))
+        phase_name = _phase(over_number, match_format)
+        phase = result["phases"][phase_name]
+        for delivery in over.get("deliveries") or []:
+            runs = delivery.get("runs") or {}
+            extras = delivery.get("extras") or {}
+            batter = str(delivery.get("batter") or "")
+            bowler = str(delivery.get("bowler") or "")
+            batter_runs = _int(runs.get("batter"))
+            total_runs = _int(runs.get("total"))
+            extras_runs = _int(runs.get("extras"))
+            wides = _int(extras.get("wides")) > 0
+            no_balls = _int(extras.get("noballs", extras.get("no_balls"))) > 0
+            byes = _int(extras.get("byes"))
+            legbyes = _int(extras.get("legbyes"))
+            penalty = _int(extras.get("penalty"))
+            legal = not wides and not no_balls
+            bowler_conceded = max(0, total_runs - byes - legbyes - penalty)
+            wickets = delivery.get("wickets") or []
+            credited = sum(
+                1 for wicket in wickets
+                if str(wicket.get("kind") or "").casefold() in BOWLER_CREDITED_WICKETS
+            )
+            boundary = batter_runs in (4, 6)
+
+            result["runs"] += total_runs
+            result["wickets"] += len(wickets)
+            result["extras"] += extras_runs
+            result["fours"] += int(batter_runs == 4)
+            result["sixes"] += int(batter_runs == 6)
+            result["dots"] += int(legal and total_runs == 0)
+            if legal:
+                result["legal_balls"] += 1
+            result["bowler_runs_conceded"] += bowler_conceded
+            result["bowler_legal_balls"] += int(legal)
+            result["bowler_dots"] += int(legal and bowler_conceded == 0)
+            result["bowler_wickets"] += credited
+            result["bowler_boundaries"] += int(boundary)
+
+            phase["runs"] += total_runs
+            phase["wickets"] += len(wickets)
+            phase["legal_balls"] += int(legal)
+            phase["dots"] += int(legal and total_runs == 0)
+            phase["boundaries"] += int(boundary)
+
+            batter_row = result["batters"].setdefault(
+                batter, {"runs": 0, "balls": 0, "fours": 0, "sixes": 0, "dismissals": 0}
+            )
+            batter_row["runs"] += batter_runs
+            batter_row["balls"] += int(not wides)
+            batter_row["fours"] += int(batter_runs == 4)
+            batter_row["sixes"] += int(batter_runs == 6)
+
+            bowler_row = result["bowlers"].setdefault(
+                bowler, {"runs_conceded": 0, "legal_balls": 0, "dots": 0, "wickets": 0, "boundaries": 0}
+            )
+            bowler_row["runs_conceded"] += bowler_conceded
+            bowler_row["legal_balls"] += int(legal)
+            bowler_row["dots"] += int(legal and bowler_conceded == 0)
+            bowler_row["wickets"] += credited
+            bowler_row["boundaries"] += int(boundary)
+
+            partnership_runs += total_runs
+            partnership_balls += int(legal)
+            if wickets:
+                for wicket in wickets:
+                    dismissed = str(wicket.get("player_out") or "")
+                    if dismissed in result["batters"]:
+                        result["batters"][dismissed]["dismissals"] += 1
+                result["partnerships"].append({
+                    "runs": partnership_runs,
+                    "legal_balls": partnership_balls,
+                    "wickets_fallen": len(wickets),
+                })
+                partnership_runs = 0
+                partnership_balls = 0
+
+    if partnership_runs or partnership_balls:
+        result["partnerships"].append({
+            "runs": partnership_runs,
+            "legal_balls": partnership_balls,
+            "wickets_fallen": 0,
+        })
+
+    denominator = result["legal_balls"] / max(1, balls_per_over)
+    result["run_rate"] = result["runs"] / denominator if denominator else None
+    result["overs_faced"] = result["legal_balls"] / max(1, balls_per_over)
+    result["bowling_economy"] = (
+        result["bowler_runs_conceded"] / (result["bowler_legal_balls"] / max(1, balls_per_over))
+        if result["bowler_legal_balls"] else None
+    )
+    return result
+
+
+def extract_match_summary(payload, match_id="", source_competition=None, allowed_leagues=()):
+    """Normalize one Cricsheet JSON match; return None when outside locked scope."""
+    if not isinstance(payload, dict):
+        return None
+    info = payload.get("info") or {}
+    raw_format = str(info.get("match_type") or "").strip().upper()
+    team_type = str(info.get("team_type") or "").strip().casefold()
+    gender = str(info.get("gender") or "").strip().casefold()
+    teams = info.get("teams") or []
+    if len(teams) != 2 or not gender:
+        return None
+
+    event = info.get("event") or {}
+    competition = str(source_competition or event.get("name") or "").strip()
+    if raw_format == "ODI" and team_type == "international":
+        model_format = "ODI"
+    elif raw_format in {"T20", "IT20"} and team_type == "international":
+        model_format = "T20I"
+    elif raw_format == "T20" and team_type == "club":
+        allowed = {str(name).strip().casefold() for name in allowed_leagues}
+        if not competition or competition.casefold() not in allowed:
+            return None
+        model_format = "T20_LEAGUE"
+    else:
+        return None
+
+    dates = info.get("dates") or []
+    match_date = str(dates[0]) if dates else ""
+    try:
+        date.fromisoformat(match_date)
+    except ValueError:
+        return None
+
+    outcome = info.get("outcome") or {}
+    winner = outcome.get("winner") or outcome.get("eliminator")
+    if winner not in teams:
+        return None
+
+    innings = []
+    balls_per_over = _int(info.get("balls_per_over"), 6) or 6
+    for raw_innings in payload.get("innings") or []:
+        if raw_innings.get("super_over"):
+            continue
+        summary = extract_innings_summary(raw_innings, "ODI" if model_format == "ODI" else "T20", balls_per_over)
+        summary["bowling_team"] = next((team for team in teams if team != summary["batting_team"]), "")
+        innings.append(summary)
+    if not innings:
+        return None
+
+    toss = info.get("toss") or {}
+    venue = str(info.get("venue") or "")
+    venue_registry = (info.get("registry") or {}).get("venues") or {}
+    return {
+        "match_id": str(match_id or payload.get("meta", {}).get("match_id") or ""),
+        "date": match_date,
+        "format": model_format,
+        "source_match_type": raw_format,
+        "team_type": team_type,
+        "gender": gender,
+        "competition": competition or model_format,
+        "teams": [str(team) for team in teams],
+        "winner": str(winner),
+        "venue": venue,
+        "venue_id": venue_registry.get(venue),
+        "city": str(info.get("city") or ""),
+        "season": str(info.get("season") or ""),
+        "toss_winner": str(toss.get("winner") or ""),
+        "toss_decision": str(toss.get("decision") or ""),
+        "players": info.get("players") or {},
+        "innings": innings,
+    }
+
+
+def _team_match_stats(match, team):
+    batting = [inn for inn in match["innings"] if inn["batting_team"] == team]
+    bowling = [inn for inn in match["innings"] if inn["bowling_team"] == team]
+    bat_runs = sum(x["runs"] for x in batting)
+    bat_balls = sum(x["legal_balls"] for x in batting)
+    wickets_lost = sum(x["wickets"] for x in batting)
+    bowl_runs = sum(x["bowler_runs_conceded"] for x in bowling)
+    bowl_balls = sum(x["bowler_legal_balls"] for x in bowling)
+    bowl_wickets = sum(x["bowler_wickets"] for x in bowling)
+    bowl_dots = sum(x["bowler_dots"] for x in bowling)
+    bowl_boundaries = sum(x["bowler_boundaries"] for x in bowling)
+    result = {
+        "runs": bat_runs,
+        "legal_balls": bat_balls,
+        "wickets_lost": wickets_lost,
+        "run_rate": bat_runs / (bat_balls / 6) if bat_balls else None,
+        "bowling_economy": bowl_runs / (bowl_balls / 6) if bowl_balls else None,
+        "bowling_wickets": bowl_wickets,
+        "bowling_dot_rate": bowl_dots / bowl_balls if bowl_balls else None,
+        "bowling_boundary_rate": bowl_boundaries / bowl_balls if bowl_balls else None,
+    }
+    for phase in PHASE_NAMES:
+        phase_rows = [inn["phases"][phase] for inn in batting]
+        phase_runs = sum(x["runs"] for x in phase_rows)
+        phase_balls = sum(x["legal_balls"] for x in phase_rows)
+        result[f"{phase}_run_rate"] = phase_runs / (phase_balls / 6) if phase_balls else None
+        result[f"{phase}_wickets"] = sum(x["wickets"] for x in phase_rows)
+    return result
+
+
+def _avg(rows, key):
+    values = [row.get(key) for row in rows if row.get(key) is not None]
+    return mean(values) if values else None
+
+
+def _history_features(prefix, rows):
+    recent5, recent10 = rows[-5:], rows[-10:]
+    result = {
+        f"{prefix}_win_rate_5": _avg(recent5, "win"),
+        f"{prefix}_win_rate_10": _avg(recent10, "win"),
+    }
+    stat_keys = (
+        "runs", "wickets_lost", "run_rate", "bowling_economy",
+        "bowling_wickets", "bowling_dot_rate", "bowling_boundary_rate",
+        "powerplay_run_rate", "middle_run_rate", "death_run_rate",
+        "powerplay_wickets", "middle_wickets", "death_wickets",
+    )
+    for key in stat_keys:
+        result[f"{prefix}_{key}_10"] = _avg(recent10, key)
+    return result
+
+
+def build_chronological_training_rows(matches, k_factor=24.0):
+    """Create pre-match features; matches on the same date cannot leak results."""
+    by_date = defaultdict(list)
+    for match in matches:
+        if isinstance(match, dict) and match.get("winner") and match.get("date"):
+            by_date[match["date"]].append(match)
+
+    team_history = defaultdict(list)
+    competition_history = defaultdict(list)
+    venue_history = defaultdict(list)
+    venue_team_history = defaultdict(list)
+    head_to_head = defaultdict(list)
+    ratings = defaultdict(lambda: 1500.0)
+    output = []
+
+    for match_date in sorted(by_date):
+        daily = by_date[match_date]
+        pending_updates = []
+        for match in daily:
+            fmt, gender = match["format"], match["gender"]
+            team1, team2 = match["teams"]
+            key1, key2 = history_team_key(team1), history_team_key(team2)
+            if not key1 or not key2 or key1 == key2:
+                continue
+            scope = (fmt, gender)
+            p1 = 1.0 / (1.0 + 10.0 ** (max(-1600.0, min(1600.0, ratings[(*scope, key2)] - ratings[(*scope, key1)])) / 400.0))
+            actual = int(match["winner"] == team1)
+            pair = tuple(sorted((key1, key2)))
+            venue_key = (fmt, gender, str(match.get("venue") or "").casefold())
+            comp1 = (fmt, gender, match.get("competition", ""), key1)
+            comp2 = (fmt, gender, match.get("competition", ""), key2)
+            history1 = team_history[(*scope, key1)]
+            history2 = team_history[(*scope, key2)]
+            comp_rows1 = competition_history[comp1]
+            comp_rows2 = competition_history[comp2]
+
+            row = {
+                "match_id": match.get("match_id", ""),
+                "match_date": match_date,
+                "format": fmt,
+                "gender": gender,
+                "competition": match.get("competition", ""),
+                "venue": match.get("venue", ""),
+                "team1": team1,
+                "team2": team2,
+                "team1_elo": ratings[(*scope, key1)],
+                "team2_elo": ratings[(*scope, key2)],
+                "toss_winner_team1": int(match.get("toss_winner") == team1),
+                "toss_decision": match.get("toss_decision") or "unknown",
+                "h2h_team1_win_rate_10": _avg(head_to_head[(fmt, gender, pair)][-10:], "team1_win"),
+                "venue_first_innings_runs_avg_10": _avg(venue_history[venue_key][-10:], "first_innings_runs"),
+                "venue_bat_first_win_rate_10": _avg(venue_history[venue_key][-10:], "bat_first_win"),
+                "venue_team1_win_rate_10": _avg(venue_team_history[(*venue_key, key1)][-10:], "win"),
+                "venue_team2_win_rate_10": _avg(venue_team_history[(*venue_key, key2)][-10:], "win"),
+            }
+            row.update(_history_features("team1", history1))
+            row.update(_history_features("team2", history2))
+            row.update(_history_features("team1_comp", comp_rows1))
+            row.update(_history_features("team2_comp", comp_rows2))
+            row["target_team1_win"] = actual
+            output.append(row)
+            pending_updates.append((match, key1, key2, pair, venue_key, actual, p1))
+
+        # Update ratings and histories only after every match on this date
+        # has received its pre-match feature row.
+        daily_elo_delta = defaultdict(float)
+        for match, key1, key2, pair, venue_key, actual, p1 in pending_updates:
+            fmt, gender = match["format"], match["gender"]
+            scope = (fmt, gender)
+            team1, team2 = match["teams"]
+            stats1 = _team_match_stats(match, team1)
+            stats2 = _team_match_stats(match, team2)
+            record1 = {"win": actual, **stats1, "date": match["date"]}
+            record2 = {"win": 1 - actual, **stats2, "date": match["date"]}
+            team_history[(*scope, key1)].append(record1)
+            team_history[(*scope, key2)].append(record2)
+            competition_history[(fmt, gender, match.get("competition", ""), key1)].append(record1)
+            competition_history[(fmt, gender, match.get("competition", ""), key2)].append(record2)
+            h2h = head_to_head[(fmt, gender, pair)]
+            h2h.append({"team1_win": actual if key1 == pair[0] else 1 - actual})
+            venue_innings = match["innings"][0] if match["innings"] else {}
+            venue_history[venue_key].append({
+                "first_innings_runs": venue_innings.get("runs"),
+                "bat_first_win": int(match["winner"] == venue_innings.get("batting_team")),
+            })
+            venue_team_history[(*venue_key, key1)].append({"win": actual})
+            venue_team_history[(*venue_key, key2)].append({"win": 1 - actual})
+            expected2 = 1.0 - p1
+            daily_elo_delta[(*scope, key1)] += k_factor * (actual - p1)
+            daily_elo_delta[(*scope, key2)] += k_factor * ((1 - actual) - expected2)
+        for key, delta in daily_elo_delta.items():
+            ratings[key] += delta
+
+    return output
