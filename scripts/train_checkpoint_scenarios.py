@@ -101,6 +101,64 @@ def _fit_regressor(train_x, train_y, cat_features, seed=42):
     return model
 
 
+
+
+def _build_inference_profiles(frame):
+    """Export sample-counted historical context profiles for isolated live inference."""
+    numeric_profile_fields = [
+        "batting_elo", "batting_recent_win_rate_5", "batting_recent_win_rate_10",
+        "batting_recent_runs_10", "batting_recent_wickets_lost_10",
+        "batting_recent_run_rate_10", "batting_recent_powerplay_run_rate_10",
+        "batting_recent_middle_run_rate_10", "batting_recent_death_run_rate_10",
+        "batting_comp_recent_runs_10", "batting_comp_recent_run_rate_10",
+        "bowling_elo", "bowling_recent_economy_10", "bowling_recent_wickets_10",
+        "bowling_recent_dot_rate_10", "bowling_recent_death_wickets_10",
+        "bowling_recent_death_run_rate_10", "bowling_comp_recent_economy_10",
+        "bowling_comp_recent_wickets_10", "venue_first_innings_runs_avg_10",
+        "venue_bat_first_win_rate_10", "matchup_win_rate_10",
+    ]
+
+    def make_map(group_columns, selected_fields, mode="latest"):
+        result = {}
+        for key, group in frame.groupby(group_columns, dropna=False, sort=False):
+            key = key if isinstance(key, tuple) else (key,)
+            key_text = "|".join(str(value if pd.notna(value) else "__UNKNOWN__") for value in key)
+            ordered = group.sort_values("date")
+            row = ordered.iloc[-1] if mode == "latest" else ordered[selected_fields].median(numeric_only=True)
+            profile = {"sample_matches": int(group["match_id"].nunique())}
+            for field in selected_fields:
+                value = row.get(field)
+                if value is not None and pd.notna(value):
+                    profile[field] = float(value)
+            result[key_text] = profile
+        return result
+
+    batting_fields = [x for x in numeric_profile_fields if x.startswith("batting_")]
+    bowling_fields = [x for x in numeric_profile_fields if x.startswith("bowling_")]
+    venue_fields = [x for x in numeric_profile_fields if x.startswith("venue_")]
+    matchup_fields = ["matchup_win_rate_10"]
+    competition_fields = [
+        "batting_recent_win_rate_5", "batting_recent_win_rate_10",
+        "batting_recent_runs_10", "batting_recent_wickets_lost_10",
+        "batting_recent_run_rate_10", "batting_recent_powerplay_run_rate_10",
+        "batting_recent_middle_run_rate_10", "batting_recent_death_run_rate_10",
+        "bowling_recent_economy_10", "bowling_recent_wickets_10",
+        "bowling_recent_dot_rate_10", "bowling_recent_death_wickets_10",
+        "bowling_recent_death_run_rate_10", "venue_first_innings_runs_avg_10",
+        "venue_bat_first_win_rate_10",
+    ]
+    return {
+        "batting": make_map(["format", "gender", "competition", "batting_team"], batting_fields),
+        "bowling": make_map(["format", "gender", "competition", "bowling_team"], bowling_fields),
+        "venue": make_map(["format", "gender", "competition", "venue"], venue_fields),
+        "matchup": make_map(["format", "gender", "competition", "batting_team", "bowling_team"], matchup_fields),
+        "competition": make_map(["format", "gender", "competition"], competition_fields, mode="median"),
+        "format": make_map(["format", "gender"], competition_fields, mode="median"),
+        "profile_schema_version": 1,
+        "profile_fields": numeric_profile_fields,
+    }
+
+
 def train_and_evaluate(states, model_path, report_path):
     frame = pd.DataFrame(states)
     if frame.empty:
@@ -247,6 +305,7 @@ def train_and_evaluate(states, model_path, report_path):
         "baseline_calibrator": base_calibrator,
         "target_definition": "batting_team_won; probability is batting-side win probability at the selected innings checkpoint",
         "production_ready": False,
+        "inference_profiles": _build_inference_profiles(frame),
     }
     joblib.dump(artifacts, model_path)
     report = {
