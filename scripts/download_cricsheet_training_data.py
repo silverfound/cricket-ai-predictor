@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import time
 from collections import Counter
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
@@ -32,21 +33,31 @@ def load_scope():
     return json.loads(SCOPE_PATH.read_text(encoding="utf-8"))
 
 
-def fetch_archive(archive_name):
+def fetch_archive(archive_name, attempts=3):
     if "/" in archive_name or not archive_name.endswith(".zip"):
         raise ValueError(f"Invalid Cricsheet archive name: {archive_name!r}")
-    response = requests.get(BASE_URL + archive_name, timeout=(20, 180))
-    response.raise_for_status()
-    if len(response.content) > MAX_ARCHIVE_BYTES:
-        raise ValueError(f"Archive unexpectedly large: {archive_name}")
-    try:
-        archive = ZipFile(io.BytesIO(response.content))
-        bad_member = archive.testzip()
-        if bad_member:
-            raise ValueError(f"Corrupt ZIP member {bad_member!r} in {archive_name}")
-        return archive
-    except BadZipFile as exc:
-        raise ValueError(f"Cricsheet returned an invalid ZIP: {archive_name}") from exc
+    last_error = None
+    for attempt in range(max(1, int(attempts))):
+        try:
+            response = requests.get(BASE_URL + archive_name, timeout=(20, 180))
+            response.raise_for_status()
+            if len(response.content) > MAX_ARCHIVE_BYTES:
+                raise ValueError(f"Archive unexpectedly large: {archive_name}")
+            archive = ZipFile(io.BytesIO(response.content))
+            bad_member = archive.testzip()
+            if bad_member:
+                raise BadZipFile(f"Corrupt ZIP member {bad_member!r} in {archive_name}")
+            return archive
+        except (requests.RequestException, BadZipFile) as exc:
+            last_error = exc
+            if attempt + 1 >= max(1, int(attempts)):
+                break
+            # Cricsheet may transiently return an incomplete/HTML response while
+            # archives are being refreshed. Retry before failing the research run.
+            time.sleep(2 ** attempt)
+    raise ValueError(
+        f"Could not download a valid Cricsheet archive after {attempts} attempts: {archive_name}"
+    ) from last_error
 
 
 def collect_matches():
