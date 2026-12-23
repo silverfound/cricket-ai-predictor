@@ -147,12 +147,12 @@ def train_and_evaluate(matches, output_path, report_path):
         raise RuntimeError(f"Insufficient in-scope completed matches for training: {len(rows)}")
     frame = pd.DataFrame(rows)
     frame["match_date"] = pd.to_datetime(frame["match_date"], errors="coerce")
-    frame = frame.dropna(subset=["match_date", "target_team1_win"]).sort_values("match_date")
+    frame = frame.dropna(subset=["match_date", "target_team1_win"]).sort_values("match_date", kind="mergesort").reset_index(drop=True)
     frame["target_team1_win"] = frame["target_team1_win"].astype(int)
 
-    train_mask = frame["match_date"] < pd.Timestamp("2023-01-01")
+    train_mask = frame["match_date"] < pd.Timestamp("2024-01-01")
     calibration_mask = (
-        (frame["match_date"] >= pd.Timestamp("2023-01-01"))
+        (frame["match_date"] >= pd.Timestamp("2024-01-01"))
         & (frame["match_date"] < pd.Timestamp("2025-01-01"))
     )
     test_mask = frame["match_date"] >= pd.Timestamp("2025-01-01")
@@ -210,7 +210,7 @@ def train_and_evaluate(matches, output_path, report_path):
 
     baseline_models = joblib.load(ROOT / "cricket_ensemble_modern.joblib")
     mappings = joblib.load(ROOT / "category_mappings.joblib")
-    baseline_features = _baseline_frame(rows, mappings)
+    baseline_features = _baseline_frame(frame.to_dict("records"), mappings)
     baseline_cal_frame = baseline_features.iloc[calibration_idx].reset_index(drop=True)
     baseline_test_frame = baseline_features.iloc[test_idx].reset_index(drop=True)
 
@@ -241,8 +241,8 @@ def train_and_evaluate(matches, output_path, report_path):
     report = {
         "scope": "International ODI, International T20, and Cricsheet-covered existing T20 leagues only",
         "split": {
-            "train_before": "2023-01-01",
-            "calibration": "2023-01-01 through 2024-12-31",
+            "train_before": "2024-01-01",
+            "calibration": "2024-01-01 through 2024-12-31",
             "test_from": "2025-01-01",
             "train_matches": int(train_mask.sum()),
             "calibration_matches": int(calibration_mask.sum()),
@@ -259,6 +259,7 @@ def train_and_evaluate(matches, output_path, report_path):
         "notes": [
             "All features are computed from strictly earlier match dates; same-day outcomes are applied only after same-day feature rows are built.",
             "Both baseline and candidate are calibrated on the same chronological calibration period.",
+            "The frozen production estimators are evaluated on a reconstructed as-of feature frame from the same historical cohort; this is a controlled model comparison, not a claim that every historical provider snapshot is exactly reproducible.",
             "This is an offline research artifact only; it is not connected to production inference.",
         ],
     }
