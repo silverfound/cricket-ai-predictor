@@ -11,11 +11,11 @@ from datetime import date
 from statistics import mean
 
 try:
-    from scripts.team_identity import history_team_key
+    from scripts.team_identity import canonical_team_name, history_team_key
 except ModuleNotFoundError as exc:
     if exc.name != "scripts":
         raise
-    from team_identity import history_team_key
+    from team_identity import canonical_team_name, history_team_key
 
 
 BOWLER_CREDITED_WICKETS = {
@@ -54,7 +54,7 @@ def _new_phase():
 
 def extract_innings_summary(innings, match_format, balls_per_over=6):
     """Summarize one innings without discarding delivery-level distinctions."""
-    batting_team = str(innings.get("team") or "")
+    batting_team = canonical_team_name(innings.get("team") or "")
     overs = innings.get("overs") or []
     result = {
         "batting_team": batting_team,
@@ -171,8 +171,8 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
     raw_format = str(info.get("match_type") or "").strip().upper()
     team_type = str(info.get("team_type") or "").strip().casefold()
     gender = str(info.get("gender") or "").strip().casefold()
-    teams = info.get("teams") or []
-    if len(teams) != 2 or not gender:
+    teams = [canonical_team_name(team) for team in (info.get("teams") or [])]
+    if len(teams) != 2 or not gender or not all(teams):
         return None
 
     event = info.get("event") or {}
@@ -198,7 +198,7 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
         return None
 
     outcome = info.get("outcome") or {}
-    winner = outcome.get("winner") or outcome.get("eliminator")
+    winner = canonical_team_name(outcome.get("winner") or outcome.get("eliminator") or "")
     if winner not in teams:
         return None
 
@@ -219,7 +219,9 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
         competition = "International T20"
 
     toss = info.get("toss") or {}
-    venue = str(info.get("venue") or "")
+    toss_winner = canonical_team_name(toss.get("winner") or "")
+    venue_raw = str(info.get("venue") or "")
+    venue = venue_raw.split(",")[0].strip()
     venue_registry = (info.get("registry") or {}).get("venues") or {}
     return {
         "match_id": str(match_id or payload.get("meta", {}).get("match_id") or ""),
@@ -232,10 +234,11 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
         "teams": [str(team) for team in teams],
         "winner": str(winner),
         "venue": venue,
-        "venue_id": venue_registry.get(venue),
+        "venue_id": venue_registry.get(venue_raw),
+        "venue_raw": venue_raw,
         "city": str(info.get("city") or ""),
         "season": str(info.get("season") or ""),
-        "toss_winner": str(toss.get("winner") or ""),
+        "toss_winner": toss_winner,
         "toss_decision": str(toss.get("decision") or ""),
         "players": info.get("players") or {},
         "innings": innings,
