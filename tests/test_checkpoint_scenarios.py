@@ -13,6 +13,13 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (5, 10, 15, 20))
         self.assertEqual(CHECKPOINTS["ODI"], (10, 20, 30, 40, 50))
 
+    def test_checkpoint_training_uses_shared_ground_registry(self):
+        from scripts.checkpoint_scenario_data import normalize_checkpoint_venue
+        self.assertEqual(normalize_checkpoint_venue("St Kilda Cricket Ground"), "Junction Oval")
+        self.assertEqual(normalize_checkpoint_venue("Junction Oval, Melbourne"), "Junction Oval")
+        self.assertEqual(normalize_checkpoint_venue("R Premadasa Stadium"), "R Premadasa Stadium")
+        self.assertEqual(normalize_checkpoint_venue("New City Cricket Ground"), "New City Cricket Ground")
+
     def test_terminal_chase_checkpoint_is_result_not_probability(self):
         self.assertFalse(_is_probability_checkpoint(True, 20, 20))
         self.assertFalse(_is_probability_checkpoint(True, 50, 50))
