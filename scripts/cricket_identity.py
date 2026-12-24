@@ -31,13 +31,13 @@ except (OSError, ValueError):
     _COMPETITION_REGISTRY = {"competitions": {}}
 _COMPETITIONS = _COMPETITION_REGISTRY.get("competitions") or {}
 LEAGUE_INDEX = {
-    _norm(alias): canonical
+    re.sub(r"[^a-z0-9]+", " ", str(alias).casefold()).strip(): canonical
     for canonical, metadata in _COMPETITIONS.items()
     for alias in (metadata.get("aliases") or [canonical])
-    if _norm(alias)
+    if re.sub(r"[^a-z0-9]+", " ", str(alias).casefold()).strip()
 }
 WOMEN_ONLY_COMPETITIONS = {
-    _norm(canonical)
+    re.sub(r"[^a-z0-9]+", " ", str(canonical).casefold()).strip()
     for canonical, metadata in _COMPETITIONS.items()
     if metadata.get("gender") == "female"
 }
