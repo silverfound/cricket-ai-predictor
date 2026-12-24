@@ -9,6 +9,10 @@ on:
       - "scripts/download_cricsheet_training_data.py"
       - "scripts/checkpoint_scenario_data.py"
       - "scripts/update_checkpoint_ground_component.py"
+      - "scripts/train_checkpoint_scenarios.py"
+      - "scripts/export_checkpoint_browser_model.py"
+      - "scripts/catboost_json_runtime.js"
+      - "script.js"
       - "tests/test_checkpoint_ground_component.py"
   workflow_dispatch:
     inputs:
