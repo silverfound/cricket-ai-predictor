@@ -76,7 +76,9 @@ INTERNATIONAL_TEAMS = {
 
 def _clean(value: Any) -> str:
     if isinstance(value, dict):
-        value = value.get("name") or value.get("title") or value.get("short_name") or value.get("abbr") or value.get("code")
+        value = (value.get("name") or value.get("team_name") or value.get("venue_name") or
+                 value.get("ground_name") or value.get("title") or value.get("full_name") or
+                 value.get("display_name") or value.get("short_name") or value.get("abbr") or value.get("code"))
     return re.sub(r"\s+", " ", str(value or "").strip())
 
 def _norm(value: Any) -> str:
@@ -87,12 +89,12 @@ def _competition_values(match: dict) -> list[str]:
     for key in ("competition", "league", "tournament", "series", "event"):
         raw = match.get(key)
         if isinstance(raw, dict):
-            for field in ("title", "name", "short_name", "abbr", "code"):
+            for field in ("title", "name", "short_name", "shortName", "abbr", "code", "competition_name"):
                 if raw.get(field):
                     values.append(_clean(raw[field]))
         elif raw:
             values.append(_clean(raw))
-    for key in ("competition_name", "league_name", "tournament_name", "series_name", "event_name"):
+    for key in ("competition_name", "league_name", "tournament_name", "series_name", "event_name", "competition_title"):
         if match.get(key):
             values.append(_clean(match[key]))
     # Preserve order but avoid duplicate labels.
@@ -139,7 +141,7 @@ def _format(match: dict, competition_values: list[str]) -> str:
         return "THE_HUNDRED"
     candidates = [
         match.get("format_str"), match.get("match_type"), match.get("format"),
-        match.get("match_format"), match.get("type"),
+        match.get("match_format"), match.get("matchType"), match.get("type"),
     ]
     for candidate in candidates:
         value = _clean(candidate)
@@ -168,8 +170,8 @@ def _team_values(match: dict) -> list[str]:
             if value:
                 return value
         return ""
-    team1 = first(("teama", "team_a", "team1", "home_team", "team_home"))
-    team2 = first(("teamb", "team_b", "team2", "away_team", "team_away"))
+    team1 = first(("teama", "team_a", "team1", "team1_name", "teama_name", "home_team", "team_home", "home_team_name"))
+    team2 = first(("teamb", "team_b", "team2", "team2_name", "teamb_name", "away_team", "team_away", "away_team_name"))
     return [team1, team2] if team1 and team2 else []
 
 
@@ -189,10 +191,10 @@ def _is_international_team(value: str) -> bool:
     return " ".join(tokens) in INTERNATIONAL_TEAMS
 
 def _venue_value(match: dict) -> str:
-    for key in ("venue", "ground", "ground_name", "venue_name", "stadium", "stadium_name", "groundName"):
+    for key in ("venue", "ground", "ground_name", "venue_name", "stadium", "stadium_name", "groundName", "venueName", "ground_title"):
         value = match.get(key)
         if isinstance(value, dict):
-            for field in ("name", "ground", "venue", "title", "short_name"):
+            for field in ("name", "ground", "venue", "title", "short_name", "ground_name", "venue_name"):
                 if value.get(field):
                     return _clean(value[field])
         elif value:
