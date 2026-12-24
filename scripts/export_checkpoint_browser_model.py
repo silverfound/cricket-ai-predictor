@@ -65,7 +65,8 @@ def _projection_transition_rows(frame):
         innings = int(pd.to_numeric(pd.Series([first.get("innings")]), errors="coerce").fillna(1).iloc[0])
         max_units = 50 if str(first.get("format")) == "ODI" else 20
         start = dict(first)
-        chase_target = float(first.get("target") or 0)
+        raw_target = pd.to_numeric(pd.Series([first.get("target")]), errors="coerce").iloc[0]
+        chase_target = float(raw_target) if pd.notna(raw_target) else 0.0
         start.update({"checkpoint": 0, "runs": 0, "wickets": 0, "run_rate": 0.0,
                       "overs_remaining": max_units, "runs_required": chase_target if innings == 2 else 0,
                       "required_rate": chase_target / max_units if innings == 2 else 0.0})
