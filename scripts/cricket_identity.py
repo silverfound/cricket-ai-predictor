@@ -177,6 +177,9 @@ def _team_values(match: dict) -> list[str]:
 
 def _gender(match: dict, teams: list[str], competition_values: list[str]) -> str:
     text = " ".join([_clean(match.get("gender")), *teams, *competition_values]).casefold()
+    canonical_competition = _resolve_league(competition_values)
+    if canonical_competition and (_COMPETITIONS.get(canonical_competition) or {}).get("gender") == "female":
+        return "female"
     if any(
         canonical in _norm(value)
         for canonical in WOMEN_ONLY_COMPETITIONS
