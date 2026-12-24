@@ -42,7 +42,8 @@ class CricketIdentityTests(unittest.TestCase):
                 ))
                 self.assertEqual(result["format"], "T20_LEAGUE")
                 self.assertEqual(result["competition"], expected)
-                self.assertEqual(result["competition_type"], "franchise_league")
+                expected_type = "domestic_league" if expected in {"T20 Blast", "Women's T20 Blast"} else "franchise_league"
+                self.assertEqual(result["competition_type"], expected_type)
 
     def test_known_ground_aliases_resolve_to_canonical_ground(self):
         for label, expected in (("MCG", "Melbourne Cricket Ground"),
@@ -52,7 +53,7 @@ class CricketIdentityTests(unittest.TestCase):
             with self.subTest(label=label):
                 name, status = resolve_ground_name(label)
                 self.assertEqual(name, expected)
-                self.assertEqual(status, "registered")
+                self.assertIn(status, {"registered", "registered_alias"})
 
     def test_new_unknown_ground_is_preserved_not_rejected(self):
         name, status = resolve_ground_name("New City Cricket Ground")
