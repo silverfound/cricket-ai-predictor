@@ -2245,6 +2245,24 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
 
 document.addEventListener("DOMContentLoaded", () => { fetchMatches(); });
 
+// Keep frontend fixture-scope detection aligned with scripts/checkpoint_scenario_runtime.py.
+const CHECKPOINT_INTERNATIONAL_TEAM_NAMES = new Set([
+    "afghanistan", "australia", "bangladesh", "canada", "england", "hong kong",
+    "india", "ireland", "italy", "kenya", "malaysia", "namibia", "nepal",
+    "netherlands", "new zealand", "nigeria", "oman", "pakistan",
+    "papua new guinea", "scotland", "singapore", "south africa", "sri lanka",
+    "thailand", "uganda", "united arab emirates", "united states of america",
+    "united states", "west indies", "zimbabwe", "jersey", "germany", "tanzania",
+    "rwanda", "botswana", "malawi", "vanuatu", "fiji", "bermuda",
+    "cayman islands", "guernsey", "isle of man", "kuwait", "qatar", "samoa",
+    "mozambique", "philippines", "brazil"
+]);
+function isCheckpointInternationalTeam(value) {
+    const normalized = normalizeCricketTeamName(canonicalCricketTeamName(value))
+        .split(" ").filter(token => !["women", "woman", "men", "male", "female"].includes(token)).join(" ");
+    return CHECKPOINT_INTERNATIONAL_TEAM_NAMES.has(normalized);
+}
+
 function checkpointManualScope(match, matchType, competitionTitle, payload, team1, team2) {
     const rawType = String(payload?.format || match?.format_str || matchType || '').toLowerCase();
     const rawCompetition = String(payload?.competition || competitionTitle || match?.competition?.title || match?.competition_name || '').toLowerCase();
@@ -2281,9 +2299,15 @@ function checkpointManualScope(match, matchType, competitionTitle, payload, team
         if (league[0] === 'sa20') competition = 'SA20';
         if (league[0] === 'international league t20') competition = 'International League T20';
         fmt = 'T20_LEAGUE';
-    } else if (fmt === 'ODI' && /international|world cup|icc|asia cup|championship/.test(rawCompetition)) {
+    } else if (fmt === 'ODI' && (
+        (team1 && team2 && isCheckpointInternationalTeam(team1) && isCheckpointInternationalTeam(team2))
+        || /international|world cup|icc|asia cup|championship/.test(rawCompetition)
+    )) {
         competition = 'International ODI';
-    } else if (fmt === 'T20' && /international|world cup|icc|asia cup/.test(rawCompetition)) {
+    } else if (fmt === 'T20' && (
+        (team1 && team2 && isCheckpointInternationalTeam(team1) && isCheckpointInternationalTeam(team2))
+        || /international|world cup|icc|asia cup/.test(rawCompetition)
+    )) {
         competition = 'International T20'; fmt = 'T20I';
     }
     const womenOnlyCompetition = /t20 blaze|charlotte edwards cup|fairbreak invitational|women's cricket super league/.test(rawCompetition);
