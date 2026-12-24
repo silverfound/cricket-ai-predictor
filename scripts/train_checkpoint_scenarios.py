@@ -796,10 +796,32 @@ def _build_inference_profiles(frame):
     }
 
 
-def train_and_evaluate(states, model_path, report_path):
+def select_training_format(states, required_format):
+    """Select one format without allowing other formats into its model fit."""
+    if not required_format:
+        return list(states)
+    selected = [
+        row for row in states
+        if str(row.get("format", "")).strip().upper() == required_format.upper()
+    ]
+    if not selected:
+        available = sorted({str(row.get("format", "")) for row in states})
+        raise RuntimeError(
+            f"No states found for required format {required_format!r}; available={available}"
+        )
+    return selected
+
+
+def train_and_evaluate(
+    states, model_path, report_path, *, required_format=None, minimum_split_states=1000
+):
+    if required_format:
+        states = select_training_format(states, required_format)
     frame = pd.DataFrame(states)
     if frame.empty:
         raise RuntimeError("No checkpoint states were produced.")
+    if required_format and set(frame["format"].astype(str).str.upper()) != {required_format.upper()}:
+        raise RuntimeError(f"Format isolation failed for {required_format}.")
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
     frame = frame.dropna(subset=["date", "match_id", "batting_team_won"]).copy()
     frame["future_runs"] = (pd.to_numeric(frame["final_innings_runs"]) - pd.to_numeric(frame["runs"])).clip(lower=0)
@@ -813,8 +835,11 @@ def train_and_evaluate(states, model_path, report_path):
     calibration = (frame["date"] >= pd.Timestamp("2024-01-01")) & (frame["date"] < pd.Timestamp("2025-01-01"))
     test = frame["date"] >= pd.Timestamp("2025-01-01")
     counts = {"train_states": int(train.sum()), "calibration_states": int(calibration.sum()), "test_states": int(test.sum())}
-    if min(counts.values()) < 1000:
-        raise RuntimeError(f"Insufficient chronological checkpoint states: {counts}")
+    if min(counts.values()) < int(minimum_split_states):
+        raise RuntimeError(
+            f"Insufficient chronological checkpoint states for {required_format or 'all formats'}: "
+            f"{counts}; minimum per split={minimum_split_states}"
+        )
     train_x, cal_x, test_x = (_prepare(frame.loc[mask]) for mask in (train, calibration, test))
     cat_features = list(range(len(CATEGORICAL)))
     labels = frame["batting_team_won"].to_numpy(dtype=int)
@@ -954,7 +979,8 @@ def train_and_evaluate(states, model_path, report_path):
     }
     joblib.dump(artifacts, model_path)
     report = {
-        "scope": "International ODI, International T20, Cricsheet-covered T20 leagues, and The Hundred as a separate 100-ball format",
+        "scope": (f"{required_format} only" if required_format else "International ODI, International T20, Cricsheet-covered T20 leagues, and The Hundred as a separate 100-ball format"),
+        "training_format": required_format or "ALL_SUPPORTED_FORMATS",
         "chronological_split": {
             "train_before": "2024-01-01", "calibration": "2024 calendar year",
             "test_from": "2025-01-01", **counts,
