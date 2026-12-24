@@ -2317,10 +2317,9 @@ function checkpointManualScope(match, matchType, competitionTitle, payload, team
     if (isHundred) {
         fmt = 'THE_HUNDRED';
         competition = 'The Hundred';
-    } else if (payload?.competition_type === 'international' ||
-        payload?.competition_type === 'franchise_league' ||
-        payload?.competition_type === 'unverified_t20_competition') {
-        // Trust the backend's shared identity resolver when it has supplied a scope.
+    } else if (payload?.competition_type) {
+        // Trust the backend's shared identity resolver for all verified and
+        // cautious fallback categories, including unverified domestic ODI.
         competition = competition || rawCompetition;
     } else if (league) {
         competition = league[0].replace(/\b\w/g, c => c.toUpperCase());
@@ -2343,6 +2342,7 @@ function checkpointManualScope(match, matchType, competitionTitle, payload, team
     if (!fmt) missing.push('match format');
     if (!hasGround) missing.push('ground/venue');
     const identityMissing = payload?.status === 'missing_match_identity' ||
+        payload?.status === 'unsupported_match_conditions' ||
         (Array.isArray(payload?.missing_fields) && payload.missing_fields.length > 0);
     const supported = !identityMissing && !missing.length &&
         (Boolean(payload?.competition_type) || competition === 'International ODI' ||
