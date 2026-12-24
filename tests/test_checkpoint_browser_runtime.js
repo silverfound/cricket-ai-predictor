@@ -138,6 +138,28 @@ assert.equal(groundBProjection.feature_vector[0], 0);
 assert.equal(groundBProjection.feature_vector[1], 1);
 assert.equal(groundAProjection.model_predicted_runs, 100);
 assert.equal(groundBProjection.model_predicted_runs, 150);
+const dynamicProjectionBundle = {
+  ...bundle,
+  innings_score_projection: {
+    features: { count: 3, categorical_indices: {}, numeric_indices: { runs: 0, wickets: 1, target_checkpoint: 2 } },
+    model: { features_info: { float_features: [{feature_index:0},{feature_index:1},{feature_index:2}] },
+      scale_and_bias: [1,[0]],
+      oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:1,border:3}],
+        leaf_values: [30,10] }] }
+  }
+};
+const dynamicBase = {...state, checkpoint:6, runs:70, target_checkpoint:10};
+const dynamicOneWicket = runtime.predictInningsScore(dynamicProjectionBundle, {...dynamicBase, wickets:1});
+const dynamicFiveWickets = runtime.predictInningsScore(dynamicProjectionBundle, {...dynamicBase, wickets:5});
+assert.equal(dynamicOneWicket.feature_vector[0], 70);
+assert.equal(dynamicOneWicket.feature_vector[1], 1);
+assert.equal(dynamicOneWicket.feature_vector[2], 10);
+assert.equal(dynamicOneWicket.predicted_remaining_runs, 30);
+assert.equal(dynamicOneWicket.predicted_runs, 100);
+assert.equal(dynamicFiveWickets.predicted_remaining_runs, 10);
+assert.equal(dynamicFiveWickets.predicted_runs, 80);
+assert.throws(() => runtime.predictInningsScore(projectionBundle, {...dynamicBase, wickets:1}),
+  /state-aware score projection model has not been published yet/);
 const noHistoryFallback = runtime.predictInningsScore(projectionBundle, {...state, venue:'Unknown Ground', batting_team:'New Team', bowling_team:'New Opponent'});
 assert.equal(noHistoryFallback.scenario_source, 'model_only_no_matching_history');
 assert.ok(Number.isFinite(noHistoryFallback.predicted_runs));
