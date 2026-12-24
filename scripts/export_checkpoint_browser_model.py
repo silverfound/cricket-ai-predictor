@@ -161,7 +161,7 @@ def _build_historical_record_profiles(frame):
     }
 
 
-def export_browser_model(states_path, research_artifact_path, output_path):
+def export_browser_model(states_path, research_artifact_path, output_path, coverage_path=None):
     frame = pd.DataFrame(json.loads(Path(states_path).read_text(encoding="utf-8")))
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
     frame = frame.dropna(subset=["date", "match_id", "batting_team_won"]).copy()
@@ -289,6 +289,9 @@ def export_browser_model(states_path, research_artifact_path, output_path):
     research = joblib.load(research_artifact_path)
     inference_profiles = dict(research["inference_profiles"])
     inference_profiles["historical_records"] = _build_historical_record_profiles(frame)
+    if coverage_path:
+        coverage = json.loads(Path(coverage_path).read_text(encoding="utf-8"))
+        inference_profiles["historical_records"]["player_patterns"] = coverage.get("player_patterns", [])
     report = {
         "model_type": "checkpoint_scenario_browser_numeric_v1",
         "features": {"count": len(names), "categorical_indices": vocab, "numeric_indices": numeric_indices},
@@ -336,8 +339,9 @@ def main():
     parser.add_argument("--input", required=True)
     parser.add_argument("--research-artifact", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--coverage", default=None)
     args = parser.parse_args()
-    result = export_browser_model(args.input, args.research_artifact, args.output)
+    result = export_browser_model(args.input, args.research_artifact, args.output, args.coverage)
     print("BROWSER_MODEL_VALIDATION=" + json.dumps(result["validation"], sort_keys=True))
     print("BROWSER_MODEL_FEATURES=" + str(result["features"]["count"]))
 
