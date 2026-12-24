@@ -75,6 +75,78 @@ def _sigmoid(value):
     return 1.0 / (1.0 + np.exp(-np.clip(value, -40, 40)))
 
 
+
+def _build_historical_record_profiles(frame):
+    """Descriptive history only; these profiles are never model inputs."""
+    innings = (frame.sort_values(["date", "match_id", "innings", "checkpoint"])
+               .drop_duplicates(["match_id", "innings"]).copy())
+    first = innings[pd.to_numeric(innings["innings"], errors="coerce").eq(1)].copy()
+    first["score"] = pd.to_numeric(first["final_innings_runs"], errors="coerce")
+    first["won"] = pd.to_numeric(first["batting_team_won"], errors="coerce")
+    first = first.dropna(subset=["score", "won", "venue", "batting_team", "bowling_team"])
+    first["score_band"] = (first["score"].astype(int) // 20) * 20
+
+    def score_groups(source, columns):
+        output = {}
+        for keys, group in source.groupby(columns + ["score_band"], dropna=False):
+            if not isinstance(keys, tuple):
+                keys = (keys,)
+            n = int(group["match_id"].nunique())
+            wins = int(group.loc[group["won"].eq(1), "match_id"].nunique())
+            losses = int(group.loc[group["won"].eq(0), "match_id"].nunique())
+            decided = wins + losses
+            if decided < 2:
+                continue
+            key = "|".join(str(v) for v in keys[:-1])
+            band = int(keys[-1])
+            output.setdefault(key, []).append({
+                "score_from": band, "score_to": band + 19, "matches": decided,
+                "defended": wins, "not_defended": losses,
+                "defend_rate": round(100.0 * wins / decided, 1),
+                "chase_rate": round(100.0 * losses / decided, 1),
+            })
+        for rows in output.values():
+            rows.sort(key=lambda row: row["score_from"])
+        return output
+
+    both = innings.copy()
+    both["won"] = pd.to_numeric(both["batting_team_won"], errors="coerce")
+    h2h = {}
+    for keys, group in both.groupby(["format", "gender", "batting_team", "bowling_team"], dropna=False):
+        decided = int(group.loc[group["won"].isin([0, 1]), "match_id"].nunique())
+        wins = int(group.loc[group["won"].eq(1), "match_id"].nunique())
+        if decided >= 2:
+            h2h["|".join(str(v) for v in keys)] = {
+                "matches": decided, "wins": wins, "losses": decided - wins,
+                "win_rate": round(100.0 * wins / decided, 1),
+            }
+
+    states = frame.copy()
+    states["runs_band"] = (pd.to_numeric(states["runs"], errors="coerce").fillna(0).astype(int) // 10) * 10
+    checkpoint = {}
+    columns = ["format", "gender", "venue", "batting_team", "bowling_team",
+               "innings", "checkpoint", "wickets", "runs_band"]
+    for keys, group in states.groupby(columns, dropna=False):
+        decided = int(group.loc[pd.to_numeric(group["batting_team_won"], errors="coerce").isin([0, 1]), "match_id"].nunique())
+        wins = int(group.loc[pd.to_numeric(group["batting_team_won"], errors="coerce").eq(1), "match_id"].nunique())
+        if decided >= 2:
+            checkpoint["|".join(str(v) for v in keys)] = {
+                "matches": decided, "wins": wins, "losses": decided - wins,
+                "win_rate": round(100.0 * wins / decided, 1),
+                "runs_from": int(keys[-1]), "runs_to": int(keys[-1]) + 9,
+                "wickets": int(keys[-2]), "checkpoint": int(keys[-4]), "innings": int(keys[-5]),
+            }
+    return {
+        "schema_version": 1, "score_band_width": 20, "checkpoint_run_band_width": 10,
+        "minimum_matches": 2,
+        "venue_score_bands": score_groups(first, ["format", "gender", "venue"]),
+        "venue_team_score_bands": score_groups(first, ["format", "gender", "venue", "batting_team"]),
+        "venue_matchup_score_bands": score_groups(first, ["format", "gender", "venue", "batting_team", "bowling_team"]),
+        "head_to_head": h2h, "checkpoint_states": checkpoint,
+        "warning": "Descriptive historical records only; sparse samples are omitted and this data never changes AI probability.",
+    }
+
+
 def export_browser_model(states_path, research_artifact_path, output_path):
     frame = pd.DataFrame(json.loads(Path(states_path).read_text(encoding="utf-8")))
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
@@ -201,6 +273,8 @@ def export_browser_model(states_path, research_artifact_path, output_path):
         "intercept": float(calibrator.intercept_[0]),
     }
     research = joblib.load(research_artifact_path)
+    inference_profiles = dict(research["inference_profiles"])
+    inference_profiles["historical_records"] = _build_historical_record_profiles(frame)
     report = {
         "model_type": "checkpoint_scenario_browser_numeric_v1",
         "features": {"count": len(names), "categorical_indices": vocab, "numeric_indices": numeric_indices},
@@ -222,7 +296,7 @@ def export_browser_model(states_path, research_artifact_path, output_path):
             "target_definition": "Cumulative innings runs at the selected checkpoint, predicted before the innings starts using fixture, toss, Elo and historical context only; innings two also uses the known chase target."
         },
         "calibrator": calibration_data,
-        "inference_profiles": research["inference_profiles"],
+        "inference_profiles": inference_profiles,
         "validation": {
             "chronological_split": {"train_before": "2024-01-01", "calibration": "2024 calendar year",
                                     "test_from": "2025-01-01", **counts},
