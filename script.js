@@ -2215,7 +2215,13 @@ function checkpointManualScope(match, matchType, competitionTitle, payload) {
         ['nepal premier league', ['nepal premier league', 'npl']],
         ['pakistan super league', ['pakistan super league', 'psl']],
         ['sa20', ['sa20']],
-        ["women's premier league", ["women's premier league", 'wpl']]
+        ["women's premier league", ["women's premier league", 'wpl']],
+        ['t20 blaze', ['t20 blaze', 'blaze']],
+        ['charlotte edwards cup', ['charlotte edwards cup']],
+        ['fairbreak invitational tournament', ['fairbreak invitational', 'fairbreak']],
+        ["women's super smash", ["women's super smash", 'super smash women']],
+        ["women's t20 blast", ["women's t20 blast"]],
+        ["women's t20 challenge", ["women's t20 challenge"]],
     ];
     const league = leagues.find(([label, aliases]) => aliases.some(alias => rawCompetition.includes(alias)));
     let competition = isHundred ? 'The Hundred' : '';
@@ -2231,7 +2237,7 @@ function checkpointManualScope(match, matchType, competitionTitle, payload) {
     } else if (fmt === 'T20' && /international|world cup|icc|asia cup/.test(rawCompetition)) {
         competition = 'International T20'; fmt = 'T20I';
     }
-    const gender = /women|female|womens/.test(rawCompetition + ' ' + String(match?.gender || '')) ? 'female' : 'male';
+    const gender = /women|female|womens/.test(rawCompetition + ' ' + String(match?.gender || payload?.gender || '')) ? 'female' : 'male';
     const supported = competition === 'International ODI' || competition === 'International T20' || isHundred || Boolean(league);
     return { fmt, competition, gender, supported };
 }
@@ -2254,7 +2260,7 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
         }
         const bundle = await window.__checkpointBrowserModelPromise;
         if (!bundle.innings_score_projection) throw new Error('Both-innings score projection model is not published yet');
-        const checkpoints = context.fmt === 'ODI' ? [10,20,30,40,50] : [6,10,15,20];
+        const checkpoints = context.fmt === 'ODI' ? [10,20,30,40,50] : (context.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
         const venue = String(context.match?.venue?.name || context.match?.venue || '').split(',')[0].trim();
         const season = String(context.match?.season || (context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear()));
         const canonical = value => typeof canonicalCricketTeamName === 'function' ? (canonicalCricketTeamName(value) || value) : value;
@@ -2274,9 +2280,9 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
             });
         }
         if (output.dataset.requestKey !== requestKey) return;
-        const checkpointUnit = context.fmt === 'THE_HUNDRED' ? 'sets' : 'overs';
+        const checkpointUnit = context.fmt === 'THE_HUNDRED' ? 'balls' : 'overs';
         const renderRows = rows => '<div style="display:grid;grid-template-columns:repeat(' + (context.fmt === 'ODI' ? '5' : '4') + ',minmax(0,1fr));gap:5px;">' +
-            rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + row.checkpoint + ' ' + checkpointUnit + '</small><br><b style="font-size:16px;color:#00ffcc;">' + row.runs + '</b><small style="display:block;color:#94a3b8;">runs</small><small style="display:block;color:#94a3b8;">hist. ' + row.scenarioSamples + '</small><small style="display:block;color:#64748b;font-size:8px;">' + escapeScenarioText(row.scenarioSource.replace(/_/g, ' ')) + '</small></div>').join('') + '</div>';
+            rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + (context.fmt === 'THE_HUNDRED' ? row.checkpoint * 5 : row.checkpoint) + ' ' + checkpointUnit + '</small><br><b style="font-size:16px;color:#00ffcc;">' + row.runs + '</b><small style="display:block;color:#94a3b8;">runs</small><small style="display:block;color:#94a3b8;">hist. ' + row.scenarioSamples + '</small><small style="display:block;color:#64748b;font-size:8px;">' + escapeScenarioText(row.scenarioSource.replace(/_/g, ' ')) + '</small></div>').join('') + '</div>';
         output.innerHTML = '<b style="display:block;color:#7dd3fc;margin-bottom:5px;">1st innings — ' + escapeScenarioText(firstBattingTeam) + '</b>' + renderRows(firstRows) +
             '<b style="display:block;color:#7dd3fc;margin:10px 0 5px;">2nd innings — ' + escapeScenarioText(secondRaw) + '</b>' +
             (secondRows ? renderRows(secondRows) : '<small style="color:#fbbf24;">Pehli innings mukammal hone ke baad target enter karein; phir chase ke automatic score estimates aa jayenge.</small>') +
@@ -2302,8 +2308,8 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         root.insertAdjacentHTML('beforeend', '<div id="' + panelId + '" style="margin-top:12px;padding:9px;border:1px solid #475569;border-radius:7px;color:#fbbf24;">Manual AI model: is format/competition ke liye verified training coverage available nahi.</div>');
         return;
     }
-    const checkpoints = scope.fmt === 'ODI' ? [10,20,30,40,50] : [6,10,15,20];
-    const checkpointUnit = scope.fmt === 'THE_HUNDRED' ? 'sets (5 balls each)' : 'overs';
+    const checkpoints = scope.fmt === 'ODI' ? [10,20,30,40,50] : (scope.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
+    const checkpointUnit = scope.fmt === 'THE_HUNDRED' ? 'balls' : 'overs';
     const options = checkpoints.map((v,i) => '<option value="' + v + '"' + (i===0?' selected':'') + '>' + v + ' ' + checkpointUnit + '</option>').join('');
     const safe1 = escapeScenarioText(team1), safe2 = escapeScenarioText(team2);
     root.insertAdjacentHTML('beforeend',
@@ -2391,7 +2397,7 @@ async function runManualCheckpointPrediction() {
     const tossWinner = document.getElementById('toss-winner')?.value || '';
     const tossDecision = document.getElementById('toss-decision')?.value || '';
     const totalOvers = context.fmt === 'ODI' ? 50 : 20;
-    const valid = context.fmt === 'ODI' ? [10,20,30,40,50] : [6,10,15,20];
+    const valid = context.fmt === 'ODI' ? [10,20,30,40,50] : (context.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
     if (!tossWinner || !['bat','field'].includes(tossDecision)) { result.innerHTML = '<span style="color:#fbbf24;">Pehle actual toss winner aur decision select karein.</span>'; return; }
     const runInput = document.getElementById('manual-cp-runs').value.trim();
     if (!runInput || !valid.includes(checkpoint) || !Number.isInteger(runs) || runs < 0 || !Number.isInteger(wickets) || wickets < 0 || wickets > 10 || (innings === 2 && (!Number.isInteger(target) || target < 1))) {
@@ -2466,7 +2472,7 @@ async function runManualCheckpointPrediction() {
             '<span style="text-align:right;">' + escapeScenarioText(bowlingTeam) +
             '<br><b style="font-size:19px;color:#fb7185;">' + prediction.bowling_team_probability.toFixed(2) + '%</b></span></div>' +
             '<p style="margin:7px 0 0;color:#cbd5e1;">Score: ' + runs + '/' + wickets + ' after ' + checkpoint +
-            (context.fmt === 'THE_HUNDRED' ? ' sets (5 balls each)' : ' overs') + ' | Rate ' + (runs / checkpoint).toFixed(2) + (innings === 2 ? ' | Target ' + target + ' | Required rate ' + requiredRate : '') + '</p>' +
+            (context.fmt === 'THE_HUNDRED' ? ' balls' : ' overs') + ' | Rate ' + (runs / checkpoint).toFixed(2) + (innings === 2 ? ' | Target ' + target + ' | Required rate ' + requiredRate : '') + '</p>' +
             '<p style="margin:5px 0 0;color:#94a3b8;">Elo-implied batting probability: ' + prediction.elo_batting_probability.toFixed(2) +
             '% | Elo points (bat/bowl): ' + prediction.batting_elo_points.toFixed(1) + '/' + prediction.bowling_elo_points.toFixed(1) +
             ' | History confidence: ' + confidence + ' | Samples (bat/bowl/venue): ' + samples.join('/') + '</p>' +
