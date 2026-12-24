@@ -8,7 +8,7 @@ class GroundComponentMergeTests(unittest.TestCase):
         self.base = {
             "model_type": "checkpoint_scenario_browser_numeric_v1",
             "model": {"weights": [1.0, 2.0]},
-            "innings_score_projection": {"trees": [{"leaf": 3.0}]},
+            "innings_score_projection": {"model": {"old_projection": True}, "features": {"count": 1}},
             "calibrator": {"coefficient": 0.7},
             "features": {"count": 2},
             "validation": {"test_states": 100},
@@ -26,8 +26,14 @@ class GroundComponentMergeTests(unittest.TestCase):
                 "batting": {"frozen": {"sample_matches": 20}},
             },
         }
+        self.projection = {
+            "component_type": "checkpoint_state_to_future_checkpoint_projection",
+            "features": {"count": 3},
+            "model": {"new_projection": True},
+            "validation": {"test_transitions": 1000},
+        }
 
-    def test_only_ground_profiles_change_and_model_payload_is_frozen(self):
+    def test_only_ground_profiles_and_projection_change_classifier_is_frozen(self):
         generated = {
             "venue": {"new-ground": {"sample_matches": 15}},
             "venue_batting_bowling_scenarios": {
@@ -38,11 +44,12 @@ class GroundComponentMergeTests(unittest.TestCase):
             },
         }
         records = {"venue_score_bands": {"new-ground": []}, "head_to_head": {}}
-        updated, report = merge_ground_component(self.base, generated, records, "abc123")
+        updated, report = merge_ground_component(
+            self.base, generated, records, self.projection, "abc123"
+        )
 
-        for key in ("model", "innings_score_projection", "calibrator", "features",
-                    "validation", "probability_semantics", "source_scope",
-                    "adaptive_era_features"):
+        for key in ("model", "calibrator", "features", "validation",
+                    "probability_semantics", "source_scope", "adaptive_era_features"):
             self.assertEqual(updated[key], self.base[key])
         self.assertEqual(updated["inference_profiles"]["venue"], generated["venue"])
         scenarios = updated["inference_profiles"]["venue_batting_bowling_scenarios"]
@@ -51,9 +58,13 @@ class GroundComponentMergeTests(unittest.TestCase):
         self.assertEqual(scenarios["team_matchup:T20I|male|India|Australia|1|6"]["sample_matches"], 12)
         self.assertEqual(scenarios["format:T20I|male|1|6"]["sample_matches"], 30)
         self.assertEqual(updated["inference_profiles"]["historical_records"], records)
-        self.assertFalse(report["ml_retraining_performed"])
-        self.assertFalse(report["model_weights_changed"])
-        self.assertEqual(report["model_fingerprint_before"], report["model_fingerprint_after"])
+        self.assertEqual(updated["innings_score_projection"], self.projection)
+        self.assertFalse(report["full_model_retraining_performed"])
+        self.assertFalse(report["classifier_retrained"])
+        self.assertTrue(report["projection_component_trained"])
+        self.assertFalse(report["classifier_weights_changed"])
+        self.assertTrue(report["projection_weights_changed"])
+        self.assertEqual(report["classifier_fingerprint_before"], report["classifier_fingerprint_after"])
 
     def test_rejects_empty_ground_component(self):
         with self.assertRaises(ValueError):
@@ -61,6 +72,7 @@ class GroundComponentMergeTests(unittest.TestCase):
                 self.base,
                 {"venue": {}, "venue_batting_bowling_scenarios": {}},
                 {},
+                self.projection,
                 "abc123",
             )
 
@@ -72,6 +84,19 @@ class GroundComponentMergeTests(unittest.TestCase):
                 base,
                 {"venue": {"ground": {}}, "venue_batting_bowling_scenarios": {"venue:ground": {}}},
                 {},
+                self.projection,
+                "abc123",
+            )
+
+    def test_rejects_wrong_projection_component_type(self):
+        projection = dict(self.projection)
+        projection["component_type"] = "unexpected"
+        with self.assertRaises(ValueError):
+            merge_ground_component(
+                self.base,
+                {"venue": {"ground": {}}, "venue_batting_bowling_scenarios": {"venue:ground": {}}},
+                {},
+                projection,
                 "abc123",
             )
 
