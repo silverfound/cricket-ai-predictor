@@ -108,16 +108,24 @@ class CheckpointScenarioDataTests(unittest.TestCase):
     def test_time_windows_are_strictly_pre_match_and_separate(self):
         from scripts.cricsheet_features import _time_window_features
         rows = [
-            {"date": "2021-01-01", "win": 1, "run_rate": 7.0},
-            {"date": "2024-05-01", "win": 0, "run_rate": 5.0},
-            {"date": "2025-01-01", "win": 1, "run_rate": 9.0},
+            {"date": "2020-07-01", "win": 1, "run_rate": 7.0},
+            {"date": "2022-07-01", "win": 0, "run_rate": 5.0},
+            {"date": "2023-07-01", "win": 1, "run_rate": 8.0},
+            {"date": "2024-07-01", "win": 0, "run_rate": 6.0},
+            {"date": "2024-09-15", "win": 1, "run_rate": 7.0},
+            {"date": "2025-02-01", "win": 0, "run_rate": 5.0},
+            {"date": "2025-05-01", "win": 1, "run_rate": 9.0},
         ]
         features = _time_window_features("team", rows, "2025-06-01")
-        self.assertEqual(features["team_matches_12m"], 1)
-        self.assertEqual(features["team_matches_3y"], 2)
-        self.assertEqual(features["team_matches_5y"], 3)
-        self.assertEqual(features["team_win_12m"], 1.0)
-        self.assertAlmostEqual(features["team_run_rate_3y"], 7.0)
+        self.assertEqual(features["team_matches_3m"], 1)
+        self.assertEqual(features["team_matches_6m"], 2)
+        self.assertEqual(features["team_matches_9m"], 3)
+        self.assertEqual(features["team_matches_12m"], 4)
+        self.assertEqual(features["team_matches_2y"], 5)
+        self.assertEqual(features["team_matches_3y"], 6)
+        self.assertEqual(features["team_matches_5y"], 7)
+        self.assertEqual(features["team_win_3m"], 1.0)
+        self.assertEqual(features["team_run_rate_3m"], 9.0)
 
     def test_hundred_match_format_is_separate_and_uses_five_ball_sets(self):
         from scripts.cricsheet_features import extract_match_summary, _team_match_stats
@@ -147,7 +155,11 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(summary["competition"], "The Hundred")
         stats = _team_match_stats(summary, "London Spirit")
         self.assertAlmostEqual(stats["run_rate"], 5.0)
-        self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (6, 10, 15, 20))
+        snapshots, _, _, final_balls = _raw_innings_snapshots(innings[0], "THE_HUNDRED", 5)
+        self.assertEqual(tuple(snapshots), (5, 10, 15, 20))
+        self.assertEqual([snapshots[x]["legal_balls"] for x in snapshots], [25, 50, 75, 100])
+        self.assertEqual(final_balls, 100)
+        self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (5, 10, 15, 20))
 
     def test_elo_probability_is_separate_and_directionally_correct(self):
         frame = pd.DataFrame([
