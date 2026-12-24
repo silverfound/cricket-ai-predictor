@@ -631,7 +631,7 @@ def _actual_toss(match):
 
 
 
-def _historical_records_for_match(artifact, fmt, gender, venue, teams):
+def _historical_records_for_match(artifact, fmt, gender, competition, venue, teams):
     profiles = artifact.get("inference_profiles", {}).get("historical_records", {})
     if not profiles:
         return {"status": "no_historical_record_file"}
@@ -646,21 +646,36 @@ def _historical_records_for_match(artifact, fmt, gender, venue, teams):
         h2h = profiles.get("head_to_head", {}).get(_key(fmt, gender, team, opponent))
         if h2h:
             h2h_rows.append({"team": team, "opponent": opponent, **h2h})
+    competition_venue_key = _key(fmt, gender, competition, venue)
+    competition_team_rows, competition_matchup_rows, competition_h2h_rows = [], [], []
+    for team in teams:
+        opponent = next((name for name in teams if name != team), "")
+        competition_team_rows.extend({"team": team, **row} for row in
+            profiles.get("competition_venue_team_score_bands", {}).get(_key(fmt, gender, competition, venue, team), []))
+        competition_matchup_rows.extend({"batting_team": team, "bowling_team": opponent, **row} for row in
+            profiles.get("competition_venue_matchup_score_bands", {}).get(_key(fmt, gender, competition, venue, team, opponent), []))
+        comp_h2h = profiles.get("competition_head_to_head", {}).get(_key(fmt, gender, competition, team, opponent))
+        if comp_h2h:
+            competition_h2h_rows.append({"team": team, "opponent": opponent, **comp_h2h})
     checkpoint_rows = []
-    prefix = venue_key + "|"
+    prefix = competition_venue_key + "|"
     for key, row in profiles.get("checkpoint_states", {}).items():
         if not key.startswith(prefix):
             continue
         parts = key.split("|")
-        if len(parts) >= 9 and parts[3] in teams and parts[4] in teams:
-            checkpoint_rows.append({"batting_team": parts[3], "bowling_team": parts[4], **row})
+        if len(parts) >= 10 and parts[4] in teams and parts[5] in teams:
+            checkpoint_rows.append({"batting_team": parts[4], "bowling_team": parts[5], **row})
     checkpoint_rows.sort(key=lambda row: (row["innings"], row["checkpoint"], row["batting_team"], row["wickets"], row["runs_from"]))
     return {
         "status": "available", "venue": venue, "format": fmt, "gender": gender,
         "venue_score_bands": profiles.get("venue_score_bands", {}).get(venue_key, []),
         "venue_team_score_bands": team_rows,
         "venue_matchup_score_bands": matchup_rows,
+        "competition_venue_score_bands": profiles.get("competition_venue_score_bands", {}).get(competition_venue_key, []),
+        "competition_venue_team_score_bands": competition_team_rows,
+        "competition_venue_matchup_score_bands": competition_matchup_rows,
         "head_to_head": h2h_rows,
+        "competition_head_to_head": competition_h2h_rows,
         "checkpoint_states": checkpoint_rows[:120],
         "minimum_matches": int(profiles.get("minimum_matches", 2)),
         "warning": profiles.get("warning", "Historical descriptive records only."),
@@ -682,7 +697,7 @@ def build_match_scenario_payload(match, artifact):
         return {"status": "unavailable", "message": "Team identity resolve nahi hui."}
     venue_obj = match.get("venue") or {}
     venue = str(venue_obj.get("name") or venue_obj.get("venue") or "")
-    historical_records = _historical_records_for_match(artifact, fmt, gender, venue, teams)
+    historical_records = _historical_records_for_match(artifact, fmt, gender, competition, venue, teams)
     toss_winner, toss_decision = _actual_toss(match)
     if not toss_winner or not toss_decision:
         return {"status": "waiting_for_toss", "message": "Toss confirm hone ke baad scenario precompute hoga.", "historical_records": historical_records}
