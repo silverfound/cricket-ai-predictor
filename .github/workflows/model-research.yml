@@ -1,6 +1,16 @@
 name: Checkpoint scenario model training
 
 on:
+  push:
+    branches:
+      - fix/ground-holdout-score-evaluation
+    paths:
+      - ".github/workflows/model-research.yml"
+      - "data/model_scope.json"
+      - "scripts/download_cricsheet_training_data.py"
+      - "scripts/checkpoint_scenario_data.py"
+      - "scripts/update_checkpoint_ground_component.py"
+      - "tests/test_checkpoint_ground_component.py"
   workflow_dispatch:
     inputs:
       full_retrain:
@@ -191,13 +201,30 @@ jobs:
           python - <<'PY'
           import json
           p=json.load(open('/tmp/checkpoint_scenario_browser.json', encoding='utf-8'))
-          m=p.get('ground_component_metadata', {})
-          assert m.get('ml_retraining_performed') is False
-          assert m.get('model_fingerprint')
-          print('FROZEN_MODEL_GROUND_ONLY_UPDATE_VERIFIED')
+          m=p.get('component_update_metadata', {})
+          assert m.get('full_model_retraining_performed') is False
+          assert m.get('classifier_retrained') is False
+          assert m.get('projection_component_trained') is True
+          assert m.get('classifier_fingerprint')
+          print('FROZEN_CLASSIFIER_GROUND_AND_PROJECTION_COMPONENT_UPDATE_VERIFIED')
           PY
 
-      - name: Publish isolated checkpoint model candidate
+      - name: Publish isolated checkpoint candidate (frozen classifier + new projection component)
+        if: ${{ !inputs.full_retrain }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint-scenario-runtime
+          path: |
+            /tmp/checkpoint_scenario_candidate.joblib
+            /tmp/checkpoint_scenario_projection.joblib
+            /tmp/checkpoint_scenario_report.json
+            /tmp/checkpoint_scenario_browser.json
+            /tmp/checkpoint_ground_component_report.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish isolated checkpoint candidate (explicit full retrain)
+        if: ${{ inputs.full_retrain }}
         uses: actions/upload-artifact@v4
         with:
           name: checkpoint-scenario-runtime
