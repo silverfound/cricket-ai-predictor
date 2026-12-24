@@ -1,5 +1,7 @@
 import unittest
+import pandas as pd
 
+from scripts.export_checkpoint_browser_model import _build_historical_record_profiles
 from scripts.checkpoint_scenario_runtime import (
     CATEGORICAL, DYNAMIC_NUMERIC, PROFILE_NUMERIC,
     _fixture_scope, _scorecard_records, _unsupported_match_reason,
@@ -26,6 +28,30 @@ class CheckpointRuntimeTests(unittest.TestCase):
                 "competition": {}, "format": {}, "scenario_bands": {},
             },
         }
+
+    def test_historical_record_profiles_are_separate_and_sample_counted(self):
+        rows = []
+        for match_id, score, won in (("m1", 180, 1), ("m2", 185, 0), ("m3", 178, 1)):
+            for innings in (1, 2):
+                rows.append({
+                    "date": "2025-01-01", "match_id": match_id, "innings": innings,
+                    "checkpoint": 6, "format": "T20I", "gender": "male",
+                    "venue": "Sharjah", "batting_team": "Pakistan" if innings == 1 else "India",
+                    "bowling_team": "India" if innings == 1 else "Pakistan",
+                    "final_innings_runs": score if innings == 1 else 150,
+                    "batting_team_won": won if innings == 1 else 1 - won,
+                    "runs": 50, "wickets": 0,
+                })
+        profiles = _build_historical_record_profiles(pd.DataFrame(rows))
+        venue = profiles["venue_score_bands"]["T20I|male|Sharjah"]
+        band = next(item for item in venue if item["score_from"] == 180)
+        self.assertEqual(band["matches"], 1)  # one score in the 180-199 band
+        matchup = profiles["venue_matchup_score_bands"]["T20I|male|Sharjah|Pakistan|India"]
+        self.assertEqual(matchup[0]["defended"], 2)
+        checkpoint = next(iter(profiles["checkpoint_states"].values()))
+        self.assertEqual(checkpoint["checkpoint"], 6)
+        self.assertEqual(checkpoint["innings"], 1)
+        self.assertEqual(checkpoint["wickets"], 0)
 
     def test_only_fixed_checkpoint_overs_are_accepted(self):
         artifact = self.artifact()
