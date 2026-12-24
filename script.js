@@ -1866,7 +1866,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             escapeScenarioText(row.team) + '</b> vs ' + escapeScenarioText(row.opponent) + ': ' +
             escapeScenarioText(row.wins) + '/' + escapeScenarioText(row.matches) + ' wins (' +
             escapeScenarioText(row.win_rate) + '%)</div>').join("");
-        const checkpoints = (records.checkpoint_states || []).slice(0, 10).map(row =>
+        const checkpoints = (records.checkpoint_states || []).slice(0, 20).map(row =>
             '<div style="border-top:1px solid #334155;padding:5px 2px;font-size:10px;">' +
             escapeScenarioText(row.batting_team) + ' — ' +
             (records.format === "THE_HUNDRED" ? escapeScenarioText(row.checkpoint * 5) + ' balls' : escapeScenarioText(row.checkpoint) + ' overs') +
