@@ -217,6 +217,18 @@ def build_checkpoint_dataset(matches):
                         else (1.0 - context["h2h_team1_win_rate_10"]
                               if context.get("h2h_team1_win_rate_10") is not None else None)
                     ),
+                    "batting_matches_12m": context.get(f"{batting_side}_matches_12m"),
+                    "bowling_matches_12m": context.get(f"{bowling_side}_matches_12m"),
+                    "batting_comp_matches_12m": context.get(f"{batting_side}_comp_matches_12m"),
+                    "bowling_comp_matches_12m": context.get(f"{bowling_side}_comp_matches_12m"),
+                    "batting_matches_3y": context.get(f"{batting_side}_matches_3y"),
+                    "bowling_matches_3y": context.get(f"{bowling_side}_matches_3y"),
+                    "batting_comp_matches_3y": context.get(f"{batting_side}_comp_matches_3y"),
+                    "bowling_comp_matches_3y": context.get(f"{bowling_side}_comp_matches_3y"),
+                    "batting_matches_5y": context.get(f"{batting_side}_matches_5y"),
+                    "bowling_matches_5y": context.get(f"{bowling_side}_matches_5y"),
+                    "batting_comp_matches_5y": context.get(f"{batting_side}_comp_matches_5y"),
+                    "bowling_comp_matches_5y": context.get(f"{bowling_side}_comp_matches_5y"),
                     "batting_win_rate_12m": context.get(f"{batting_side}_win_12m"),
                     "bowling_win_rate_12m": context.get(f"{bowling_side}_win_12m"),
                     "batting_run_rate_12m": context.get(f"{batting_side}_run_rate_12m"),
