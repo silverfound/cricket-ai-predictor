@@ -1,6 +1,10 @@
 name: Install trained checkpoint model (one-time/manual)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/install-checkpoint-model.yml"
   workflow_dispatch:
     inputs:
       source_run_id:
@@ -24,7 +28,7 @@ jobs:
       - name: Download the already-trained model artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id || '51515368324' }}
         run: |
           set -euo pipefail
           CONCLUSION="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.conclusion')"
