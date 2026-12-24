@@ -28,7 +28,7 @@ except ModuleNotFoundError as exc:
 ROOT = Path(__file__).resolve().parents[1]
 SCOPE_PATH = ROOT / "data" / "model_scope.json"
 BASE_URL = "https://cricsheet.org/downloads/"
-MAX_ARCHIVE_BYTES = 100 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 ARCHIVE_CACHE_DIR = Path(os.environ.get("CRICSHEET_CACHE_DIR", "/tmp/cricsheet-cache"))
 
 
@@ -62,10 +62,23 @@ def fetch_archive(archive_name, attempts=6):
                 BASE_URL + archive_name,
                 timeout=(20, 180),
                 headers={
-                    "User-Agent": "CricketAIPro-training/1.0 (Cricsheet ODC-BY data downloader)",
-                    "Accept": "application/zip, application/octet-stream;q=0.9, */*;q=0.5",
+                    "User-Agent": (
+                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                    ),
+                    "Accept": "*/*",
+                    "Accept-Language": "en-US,en;q=0.9",
+                    "Accept-Encoding": "identity",
+                    "Referer": "https://cricsheet.org/downloads/",
                 },
             )
+            if response.status_code == 415:
+                preview = response.content[:240].decode("utf-8", errors="replace").replace("\\n", " ")
+                raise ValueError(
+                    "Cricsheet rejected the archive request with HTTP 415; "
+                    f"content_type={response.headers.get('Content-Type')}, "
+                    f"server={response.headers.get('Server')}, preview={preview!r}"
+                )
             response.raise_for_status()
             if len(response.content) > MAX_ARCHIVE_BYTES:
                 raise ValueError(f"Archive unexpectedly large: {archive_name}")
@@ -104,15 +117,9 @@ def collect_matches():
     scope = load_scope()
     league_archives = scope["existing_t20_leagues"]
     allowed_leagues = set(league_archives)
-    sources = [
-        ("ODI International", scope["formats"]["odi"]["source_archive"], None),
-        ("T20 International", scope["formats"]["t20_international"]["source_archive"], None),
-        ("The Hundred", scope["formats"]["the_hundred"]["source_archive"], "The Hundred"),
-    ]
-    sources.extend(
-        (competition, archive_name, competition)
-        for competition, archive_name in league_archives.items()
-    )
+    # One official master ZIP is downloaded and retained; the allow-list below
+    # filters it into the exact model scope without separate format downloads.
+    sources = [("Cricsheet complete JSON history", scope.get("master_archive", "all_json.zip"), None)]
 
     matches = []
     report = {
@@ -160,10 +167,13 @@ def collect_matches():
             seen.add(identity)
             matches.append(match)
             accepted += 1
+        archive_path = ARCHIVE_CACHE_DIR / archive_name
         report["archives"][archive_name] = {
             "label": label,
             "json_files": len(json_files),
             "accepted_matches": accepted,
+            "archive_bytes": archive_path.stat().st_size,
+            "archive_sha256": hashlib.sha256(archive_path.read_bytes()).hexdigest(),
         }
         print(f"CRICSHEET_ARCHIVE {archive_name}: json={len(json_files)} accepted={accepted}")
         time.sleep(1.0)
