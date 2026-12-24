@@ -100,10 +100,12 @@ def _build_historical_record_profiles(frame):
             key = "|".join(str(v) for v in keys[:-1])
             band = int(keys[-1])
             output.setdefault(key, []).append({
-                "score_from": band, "score_to": band + 19, "matches": decided,
+                "score_from": band, "score_to": band + 9, "matches": decided,
                 "defended": wins, "not_defended": losses,
                 "defend_rate": round(100.0 * wins / decided, 1),
                 "chase_rate": round(100.0 * losses / decided, 1),
+                "first_date": pd.to_datetime(group["date"], errors="coerce").min().date().isoformat(),
+                "last_date": pd.to_datetime(group["date"], errors="coerce").max().date().isoformat(),
             })
         for rows in output.values():
             rows.sort(key=lambda row: row["score_from"])
@@ -119,6 +121,8 @@ def _build_historical_record_profiles(frame):
             h2h["|".join(str(v) for v in keys)] = {
                 "matches": decided, "wins": wins, "losses": decided - wins,
                 "win_rate": round(100.0 * wins / decided, 1),
+                "first_date": pd.to_datetime(group["date"], errors="coerce").min().date().isoformat(),
+                "last_date": pd.to_datetime(group["date"], errors="coerce").max().date().isoformat(),
             }
 
     competition_h2h = {}
@@ -129,6 +133,8 @@ def _build_historical_record_profiles(frame):
             competition_h2h["|".join(str(v) for v in keys)] = {
                 "matches": decided, "wins": wins, "losses": decided - wins,
                 "win_rate": round(100.0 * wins / decided, 1),
+                "first_date": pd.to_datetime(group["date"], errors="coerce").min().date().isoformat(),
+                "last_date": pd.to_datetime(group["date"], errors="coerce").max().date().isoformat(),
             }
 
     states = frame.copy()
@@ -145,6 +151,8 @@ def _build_historical_record_profiles(frame):
                 "win_rate": round(100.0 * wins / decided, 1),
                 "runs_from": int(keys[-1]), "runs_to": int(keys[-1]) + 9,
                 "wickets": int(keys[8]), "checkpoint": int(keys[7]), "innings": int(keys[6]),
+                "first_date": pd.to_datetime(group["date"], errors="coerce").min().date().isoformat(),
+                "last_date": pd.to_datetime(group["date"], errors="coerce").max().date().isoformat(),
             }
     return {
         "schema_version": 1, "score_band_width": 10, "checkpoint_run_band_width": 10,
