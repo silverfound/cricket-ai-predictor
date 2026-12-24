@@ -322,9 +322,9 @@ INTERNATIONAL_TEAM_NAMES = {
 
 def _is_international_team(value):
     """Recognize senior national sides, keeping domestic franchises out of T20I."""
-    name = re.sub(r"\\b(women|woman|men|male|female)\\b", " ", str(value or "").casefold())
-    name = re.sub(r"\\s+", " ", name).strip()
-    return name in INTERNATIONAL_TEAM_NAMES
+    tokens = str(value or "").casefold().replace("'", "").split()
+    tokens = [token for token in tokens if token not in {"women", "woman", "men", "male", "female"}]
+    return " ".join(tokens) in INTERNATIONAL_TEAM_NAMES
 
 
 def _fixture_scope(match):
