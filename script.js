@@ -1858,21 +1858,21 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             if (!Array.isArray(rows) || !rows.length) return "";
             return '<div style="margin-top:7px;"><b style="color:#fbbf24;">' + heading + '</b>' +
                 rows.slice(0, 7).map(row => '<div style="display:flex;justify-content:space-between;gap:7px;border-top:1px solid #334155;padding:5px 2px;font-size:10px;">' +
-                '<span>' + escapeScenarioText(row.score_from) + '–' + escapeScenarioText(row.score_to) + ' (' + escapeScenarioText(row.matches) + ' matches)</span>' +
+                '<span>' + escapeScenarioText(row.score_from) + '–' + escapeScenarioText(row.score_to) + ' (' + escapeScenarioText(row.matches) + ' matches)<br><small style="color:#94a3b8;">' + escapeScenarioText(row.first_date || "") + ' to ' + escapeScenarioText(row.last_date || "") + '</small></span>' +
                 '<span>Defend ' + escapeScenarioText(row.defend_rate) + '% | Chase ' + escapeScenarioText(row.chase_rate) + '%</span></div>').join("") + '</div>';
         };
         const h2h = (records.head_to_head || []).map(row =>
             '<div style="border-top:1px solid #334155;padding:5px 2px;font-size:10px;"><b>' +
             escapeScenarioText(row.team) + '</b> vs ' + escapeScenarioText(row.opponent) + ': ' +
             escapeScenarioText(row.wins) + '/' + escapeScenarioText(row.matches) + ' wins (' +
-            escapeScenarioText(row.win_rate) + '%)</div>').join("");
+            escapeScenarioText(row.win_rate) + '%; ' + escapeScenarioText(row.first_date || "") + ' to ' + escapeScenarioText(row.last_date || "") + ')</div>').join("");
         const checkpoints = (records.checkpoint_states || []).slice(0, 20).map(row =>
             '<div style="border-top:1px solid #334155;padding:5px 2px;font-size:10px;">' +
             escapeScenarioText(row.batting_team) + ' — ' +
             (records.format === "THE_HUNDRED" ? escapeScenarioText(row.checkpoint * 5) + ' balls' : escapeScenarioText(row.checkpoint) + ' overs') +
             ': ' + escapeScenarioText(row.runs_from) + '–' + escapeScenarioText(row.runs_to) + '/' +
             escapeScenarioText(row.wickets) + ' wkts — ' + escapeScenarioText(row.win_rate) + '% wins (' +
-            escapeScenarioText(row.matches) + ' matches)</div>').join("");
+            escapeScenarioText(row.matches) + ' matches; ' + escapeScenarioText(row.first_date || "") + ' to ' + escapeScenarioText(row.last_date || "") + '</div>').join("");
         const playerPatterns = (records.player_patterns || []).map(row => {
             const details = row.role === "batter"
                 ? (Number(row.centuries || 0) + " centuries, " + Number(row.milestone_50 || 0) + " scores of 50+")
