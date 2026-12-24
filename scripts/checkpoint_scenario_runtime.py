@@ -16,10 +16,12 @@ import pandas as pd
 
 try:
     from scripts.team_identity import canonical_team_name
+    from scripts.cricket_identity import resolve_match_identity
 except ModuleNotFoundError as exc:
     if exc.name != "scripts":
         raise
     from team_identity import canonical_team_name
+    from cricket_identity import resolve_match_identity
 
 T20_CHECKPOINTS = (6, 10, 15, 20)
 HUNDRED_CHECKPOINTS = (5, 10, 15, 20)
@@ -328,69 +330,9 @@ def _is_international_team(value):
 
 
 def _fixture_scope(match):
-    fmt_raw = str(match.get("format_str") or match.get("match_type") or "").casefold()
-    competition = str(
-        (match.get("competition") or {}).get("title")
-        or (match.get("competition") or {}).get("name")
-        or match.get("competition_name")
-        or (match.get("league") or {}).get("name")
-        or (match.get("tournament") or {}).get("name")
-        or ""
-    ).strip()
-    comp_key = competition.casefold()
-    if "odi" in fmt_raw or "one day" in fmt_raw or "50 over" in fmt_raw:
-        gender_raw = " ".join([
-            str(match.get("gender") or ""),
-            str((match.get("teama") or {}).get("name") or ""),
-            str((match.get("teamb") or {}).get("name") or ""),
-            str(match.get("team1") or ""), str(match.get("team2") or ""),
-        ]).casefold()
-        gender = "female" if "female" in gender_raw or "women" in gender_raw or "women" in comp_key else "male"
-        team_names = [
-            (match.get("teama") or {}).get("name") or match.get("team1") or "",
-            (match.get("teamb") or {}).get("name") or match.get("team2") or "",
-        ]
-        is_international = (
-            len(team_names) == 2 and all(_is_international_team(name) for name in team_names)
-        ) or any(token in comp_key for token in ("international", "world cup", "icc", "asia cup", "championship"))
-        return ("ODI", "International ODI", gender) if is_international else (None, competition, gender)
-    if "the hundred" in comp_key or "hundred" in fmt_raw:
-        gender = " ".join([
-            str(match.get("gender") or ""),
-            str((match.get("teama") or {}).get("name") or ""),
-            str((match.get("teamb") or {}).get("name") or ""),
-            str(match.get("team1") or ""), str(match.get("team2") or ""),
-        ]).casefold()
-        gender = "female" if "female" in gender or "women" in gender or "women" in comp_key else "male"
-        return "THE_HUNDRED", "The Hundred", gender
-    if "t20" in fmt_raw or "twenty" in fmt_raw or "20 over" in fmt_raw:
-        gender_raw = " ".join([
-            str(match.get("gender") or ""),
-            str((match.get("teama") or {}).get("name") or ""),
-            str((match.get("teamb") or {}).get("name") or ""),
-            str(match.get("team1") or ""), str(match.get("team2") or ""),
-        ]).casefold()
-        women_only = any(name in comp_key for name in (
-            "t20 blaze", "charlotte edwards cup", "fairbreak",
-            "women's cricket super league",
-        ))
-        gender = "female" if women_only or "female" in gender_raw or "women" in gender_raw or "women" in comp_key else "male"
-        league = next((name for name in SUPPORTED_LEAGUES if name in comp_key), None)
-        alias = next((label for token, label in SUPPORTED_LEAGUE_ALIASES.items()
-                      if re.search(r"(?<![a-z0-9])" + re.escape(token) + r"(?![a-z0-9])", comp_key)), None)
-        if league or alias:
-            competition = SUPPORTED_LEAGUE_LABELS[league] if league else alias
-            return "T20_LEAGUE", competition, gender
-        team_names = [
-            (match.get("teama") or {}).get("name") or match.get("team1") or "",
-            (match.get("teamb") or {}).get("name") or match.get("team2") or "",
-        ]
-        is_international = (
-            len(team_names) == 2 and all(_is_international_team(name) for name in team_names)
-        ) or any(token in comp_key for token in ("international", "world cup", "icc", "asia cup"))
-        if is_international:
-            return "T20I", "International T20", gender
-    return None, competition, "male"
+    """Compatibility wrapper around the shared universal identity resolver."""
+    identity = resolve_match_identity(match)
+    return identity["format"], identity["competition"], identity["gender"]
 
 
 def _team_name(value):
@@ -744,21 +686,32 @@ def build_match_scenario_payload(match, artifact):
     unsupported = _unsupported_match_reason(match)
     if unsupported:
         return {"status": "unsupported_match_conditions", "message": unsupported}
-    fmt, competition, gender = _fixture_scope(match)
-    if not fmt or not competition:
-        return {"status": "unsupported_competition", "message": "Is competition ke liye verified scenario-model coverage nahi hai."}
-    teams = [
-        _team_name((match.get("teama") or {}).get("name")),
-        _team_name((match.get("teamb") or {}).get("name")),
-    ]
-    if not all(teams) or teams[0].casefold() == teams[1].casefold():
-        return {"status": "unavailable", "message": "Team identity resolve nahi hui."}
-    venue_obj = match.get("venue") or {}
-    venue = str(venue_obj.get("name") or venue_obj.get("venue") or "")
+    identity = resolve_match_identity(match)
+    fmt, competition, gender = identity["format"], identity["competition"], identity["gender"]
+    teams = identity["teams"]
+    venue = identity["venue"]
+    if not identity["ready"]:
+        missing_labels = {"teams": "team names", "format": "match format", "ground": "ground/venue"}
+        missing = [missing_labels.get(field, field) for field in identity["missing"]]
+        return {
+            "status": "missing_match_identity",
+            "message": "API match identity incomplete: " + ", ".join(missing) + ". Provider ke alternate fields bhi check kiye gaye; missing value invent nahi ki gayi.",
+            "missing_fields": identity["missing"],
+            "format": fmt or None, "competition": competition or None,
+            "gender": gender, "teams": teams, "venue": venue or None,
+            "venue_status": identity["venue_status"],
+        }
     historical_records = _historical_records_for_match(artifact, fmt, gender, competition, venue, teams)
     toss_winner, toss_decision = _actual_toss(match)
     if not toss_winner or not toss_decision:
-        return {"status": "waiting_for_toss", "message": "Toss confirm hone ke baad scenario precompute hoga.", "historical_records": historical_records}
+        return {
+            "status": "waiting_for_toss",
+            "message": "Toss confirm hone ke baad scenario precompute hoga.",
+            "format": fmt, "competition": competition, "gender": gender,
+            "teams": teams, "venue": venue, "venue_status": identity["venue_status"],
+            "competition_type": identity["competition_type"],
+            "historical_records": historical_records,
+        }
     batting_first = toss_winner if toss_decision == "bat" else (teams[1] if toss_winner.casefold() == teams[0].casefold() else teams[0])
     bowling_first = teams[1] if batting_first.casefold() == teams[0].casefold() else teams[0]
     total_overs = 20 if fmt in {"T20", "T20I", "T20_LEAGUE", "THE_HUNDRED"} else 50
@@ -792,7 +745,9 @@ def build_match_scenario_payload(match, artifact):
     return {
         "status": "ready" if first_scenarios else "no_checkpoint_data",
         "model": "checkpoint-scenario-v1",
-        "format": fmt, "competition": competition,
+        "format": fmt, "competition": competition, "gender": gender,
+        "teams": teams, "venue": venue, "venue_status": identity["venue_status"],
+        "competition_type": identity["competition_type"],
         "historical_records": historical_records,
         "toss": {"winner": toss_winner, "decision": toss_decision},
         "first_innings_scenarios": first_scenarios,
