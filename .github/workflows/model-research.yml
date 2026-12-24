@@ -5,7 +5,6 @@ on:
     branches:
       - fix/ground-holdout-score-evaluation
     paths:
-      - ".github/workflows/model-research.yml"
       - "data/model_scope.json"
       - "scripts/download_cricsheet_training_data.py"
       - "scripts/checkpoint_scenario_data.py"
@@ -64,10 +63,9 @@ jobs:
             /tmp/cricsheet-cache
             /tmp/advanced_training_matches.json
             /tmp/advanced_training_coverage.json
-          key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v3
-          restore-keys: |
-            cricsheet-${{ hashFiles('data/model_scope.json') }}-v2
-            cricsheet-${{ hashFiles('data/model_scope.json') }}-v1
+            /tmp/checkpoint_states.json
+            /tmp/checkpoint_coverage.json
+          key: cricsheet-${{ hashFiles('data/model_scope.json', 'scripts/checkpoint_scenario_data.py', 'scripts/cricsheet_features.py') }}-v4
 
       - name: Restore frozen, previously trained checkpoint model
         if: ${{ !inputs.full_retrain }}
@@ -102,14 +100,16 @@ jobs:
           test -s /tmp/frozen-base/checkpoint_scenario_browser.json
           test -s /tmp/frozen-base/checkpoint_scenario_report.json
 
-      - name: Restore durable Cricsheet master archive
+      - name: Restore durable Cricsheet master archive when Actions cache misses
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TAG="cricsheet-training-data-v1"
           mkdir -p /tmp/cricsheet-cache /tmp/cricsheet-release
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if [ -s /tmp/cricsheet-cache/all_json.zip ]; then
+            echo "CRICSHEET_ARCHIVE_ACTIONS_CACHE_HIT"
+          elif gh release view "$TAG" >/dev/null 2>&1; then
             if gh release download "$TAG" --pattern "all_json.zip" --pattern "all_json.zip.sha256" --dir /tmp/cricsheet-release; then
               cp /tmp/cricsheet-release/all_json.zip /tmp/cricsheet-cache/all_json.zip
               cp /tmp/cricsheet-release/all_json.zip.sha256 /tmp/cricsheet-cache/all_json.zip.sha256
@@ -128,30 +128,63 @@ jobs:
             --output /tmp/advanced_training_matches.json \
             --report /tmp/advanced_training_coverage.json
 
-      - name: Build checkpoint states and team coverage matrix
-        run: |
-          python scripts/checkpoint_scenario_data.py \
-            --matches /tmp/advanced_training_matches.json \
-            --states /tmp/checkpoint_states.json \
-            --coverage /tmp/checkpoint_coverage.json
-
-      - name: Persist the verified Cricsheet master archive for future runs
+      - name: Persist the verified Cricsheet master archive before processing
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TAG="cricsheet-training-data-v1"
           ARCHIVE="/tmp/cricsheet-cache/all_json.zip"
+          if [ ! -s "$ARCHIVE" ]; then
+            python - <<'PY'
+            from scripts.download_cricsheet_training_data import fetch_archive, load_scope
+            archive = fetch_archive(load_scope().get("master_archive", "all_json.zip"))
+            archive.close()
+            PY
+          fi
           test -s "$ARCHIVE"
           sha256sum "$ARCHIVE" | awk '{print $1 "  all_json.zip"}' > /tmp/cricsheet-cache/all_json.zip.sha256
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ARCHIVE" /tmp/cricsheet-cache/all_json.zip.sha256 --clobber
+            ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+            if printf '%s\n' "$ASSETS" | grep -Fxq "all_json.zip" && printf '%s\n' "$ASSETS" | grep -Fxq "all_json.zip.sha256"; then
+              echo "CRICSHEET_MASTER_ARCHIVE_ALREADY_PERSISTED"
+            else
+              gh release upload "$TAG" "$ARCHIVE" /tmp/cricsheet-cache/all_json.zip.sha256 --clobber
+            fi
           else
             gh release create "$TAG" "$ARCHIVE" /tmp/cricsheet-cache/all_json.zip.sha256 \
               --title "Cricsheet master JSON history v1" \
               --notes "One-time immutable master archive used by the isolated Cricket AI Pro research pipeline. Scope filtering remains in the repository code. Source: Cricsheet, ODC-BY 1.0; attribution: https://cricsheet.org/."
           fi
           echo "CRICSHEET_MASTER_ARCHIVE_SHA256=$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+
+      - name: Build checkpoint states and team coverage matrix
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          states = Path("/tmp/checkpoint_states.json")
+          coverage = Path("/tmp/checkpoint_coverage.json")
+          try:
+              rows = json.loads(states.read_text(encoding="utf-8"))
+              report = json.loads(coverage.read_text(encoding="utf-8"))
+              if not isinstance(rows, list) or not rows or not isinstance(report, dict) or not report:
+                  raise ValueError("empty or malformed cached checkpoint data")
+              if "match_id" not in rows[0] or "checkpoint" not in rows[0]:
+                  raise ValueError("cached checkpoint state schema mismatch")
+              print("CHECKPOINT_STATE_CACHE_HIT", len(rows))
+          except Exception:
+              states.unlink(missing_ok=True)
+              coverage.unlink(missing_ok=True)
+          PY
+          if [ -s /tmp/checkpoint_states.json ] && [ -s /tmp/checkpoint_coverage.json ]; then
+            echo "CHECKPOINT_STATES_REUSED"
+          else
+            python scripts/checkpoint_scenario_data.py \
+              --matches /tmp/advanced_training_matches.json \
+              --states /tmp/checkpoint_states.json \
+              --coverage /tmp/checkpoint_coverage.json
+          fi
 
       - name: Train full checkpoint ML model (explicit opt-in only)
         if: ${{ inputs.full_retrain }}
@@ -184,10 +217,11 @@ jobs:
         if: ${{ !inputs.full_retrain }}
         run: |
           cp /tmp/frozen-base/checkpoint_scenario_candidate.joblib /tmp/checkpoint_scenario_candidate.joblib
+          echo "e0c7bc46bb9a8728c05a9e0b9530a093dcfa73d90933d443724135f162a115f0  /tmp/checkpoint_scenario_candidate.joblib" | sha256sum -c
           cp /tmp/frozen-base/checkpoint_scenario_report.json /tmp/checkpoint_scenario_report.json
           cp /tmp/frozen-base/checkpoint_scenario_browser.json /tmp/checkpoint_scenario_browser_base.json
 
-      - name: Update only ground profiles and historical record data
+      - name: Update ground profiles and train only the missing dynamic projection component
         if: ${{ !inputs.full_retrain }}
         run: |
           python scripts/update_checkpoint_ground_component.py \
@@ -208,6 +242,32 @@ jobs:
           assert m.get('classifier_fingerprint')
           print('FROZEN_CLASSIFIER_GROUND_AND_PROJECTION_COMPONENT_UPDATE_VERIFIED')
           PY
+          node - <<'NODE'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const runtime = require('./scripts/catboost_json_runtime.js');
+          const bundle = JSON.parse(fs.readFileSync('/tmp/checkpoint_scenario_browser.json', 'utf8'));
+          const state = {
+            fmt: 'T20I', format: 'T20I', gender: 'male', competition: 'International T20',
+            venue: 'Sharjah Cricket Stadium', batting_team: 'Pakistan', bowling_team: 'India',
+            season: 2026, toss_decision: 'bat', toss_winner: 'Pakistan',
+            innings: 1, checkpoint: 6, target_checkpoint: 10, runs: 70, wickets: 1
+          };
+          const oneWicket = runtime.predictInningsScore(bundle, state);
+          const fiveWickets = runtime.predictInningsScore(bundle, {...state, wickets: 5});
+          assert.ok(Number.isFinite(oneWicket.predicted_runs) && oneWicket.predicted_runs >= 70);
+          assert.ok(Number.isFinite(fiveWickets.predicted_runs) && fiveWickets.predicted_runs >= 70);
+          const wicketIndex = bundle.innings_score_projection.features.numeric_indices.wickets;
+          assert.equal(oneWicket.feature_vector[wicketIndex], 1);
+          assert.equal(fiveWickets.feature_vector[wicketIndex], 5);
+          const chase = runtime.predictInningsScore(bundle, {
+            ...state, innings: 2, target: 180, target_checkpoint: 10, wickets: 5,
+            batting_team: 'India', bowling_team: 'Pakistan'
+          });
+          assert.ok(Number.isFinite(chase.predicted_runs));
+          assert.ok(chase.predicted_runs >= 70 && chase.predicted_runs <= 180);
+          console.log('REAL_BROWSER_BUNDLE_STATE_AWARE_PROJECTION_TEST_PASSED');
+          NODE
 
       - name: Publish isolated checkpoint candidate (frozen classifier + new projection component)
         if: ${{ !inputs.full_retrain }}
