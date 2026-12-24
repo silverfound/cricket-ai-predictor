@@ -1852,7 +1852,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
         return;
     }
 
-    const renderHistoricalRecords = records => {
+    function renderHistoricalRecords(records) {
         if (!records || records.status !== "available") return "";
         const renderBands = (rows, heading) => {
             if (!Array.isArray(rows) || !rows.length) return "";
@@ -1898,7 +1898,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             (checkpoints ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Historical checkpoint situations</b>' + checkpoints + '</div>' : '') +
             (playerPatterns ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Relevant player milestones — venue, competition and broader format history</b>' + playerPatterns + '</div>' : '') +
             '<p style="font-size:9px;color:#94a3b8;margin-top:7px;">Sample counts are shown; small samples are not guarantees.</p></details>';
-    };
+    }
     const renderScenarioGroup = (scenarios, heading, openFirst) => {
         if (!Array.isArray(scenarios) || !scenarios.length) return "";
         const checkpoints = [...new Set(scenarios.map(item => Number(item.checkpoint)))].sort((a, b) => a - b);
