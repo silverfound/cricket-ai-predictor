@@ -28,9 +28,12 @@ jobs:
       - name: Download the already-trained model artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ inputs.source_run_id || '51515368324' }}
         run: |
           set -euo pipefail
+          SOURCE_RUN_ID="51515368324"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            SOURCE_RUN_ID="${{ inputs.source_run_id }}"
+          fi
           CONCLUSION="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.conclusion')"
           if [ "$CONCLUSION" != "success" ]; then
             echo "Source training run is not successful: $CONCLUSION"
