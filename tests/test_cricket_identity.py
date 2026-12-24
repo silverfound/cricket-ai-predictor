@@ -32,6 +32,7 @@ class CricketIdentityTests(unittest.TestCase):
             ("ILT20", "International League T20"),
             ("SA20", "SA20"),
             ("Vitality Blast", "T20 Blast"),
+            ("Women's T20 Blast", "Women's T20 Blast"),
             ("BBL 2026", "Big Bash League"),
         ]
         for label, expected in cases:
@@ -71,12 +72,32 @@ class CricketIdentityTests(unittest.TestCase):
         })
         self.assertIn("format", result["missing"])
 
+    def test_unknown_competition_is_not_mislabeled_as_domestic_or_rejected(self):
+        result = resolve_match_identity(self.fixture(
+            competition="Regional T20 Invitational", team1="City A", team2="City B"
+        ))
+        self.assertEqual(result["format"], "T20_LEAGUE")
+        self.assertEqual(result["competition_type"], "unverified_t20_competition")
+        result = resolve_match_identity(self.fixture(
+            fmt="ODI", competition="Regional One Day Cup", team1="County A", team2="County B"
+        ))
+        self.assertEqual(result["format"], "ODI")
+        self.assertEqual(result["competition_type"], "unverified_odi_competition")
+
     def test_the_hundred_has_its_own_ball_format_identity(self):
         result = resolve_match_identity(self.fixture(
             competition="The Hundred", team1="Oval Invincibles", team2="Manchester Originals"
         ))
         self.assertEqual(result["format"], "THE_HUNDRED")
         self.assertEqual(result["competition"], "The Hundred")
+
+    def test_provider_alternate_team_and_ground_fields_are_supported(self):
+        result = resolve_match_identity({
+            "format": "T20", "team1": "India", "team2": "Sri Lanka",
+            "ground_name": "Barabati Stadium", "series_name": "India tour"
+        })
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["venue"], "Barabati Stadium")
 
     def test_team_gender_does_not_mix_womens_and_mens_fixtures(self):
         result = resolve_match_identity(self.fixture(
