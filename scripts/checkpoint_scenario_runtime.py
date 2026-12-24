@@ -666,17 +666,29 @@ def _historical_records_for_match(artifact, fmt, gender, competition, venue, tea
         if len(parts) >= 10 and parts[4] in teams and parts[5] in teams:
             checkpoint_rows.append({"batting_team": parts[4], "bowling_team": parts[5], **row})
     checkpoint_rows.sort(key=lambda row: (row["innings"], row["checkpoint"], row["batting_team"], row["wickets"], row["runs_from"]))
-    player_rows = [
-        row for row in profiles.get("player_patterns", [])
-        if row.get("format") == fmt and row.get("gender") == gender
-        and row.get("competition") == competition and row.get("venue") == venue
-        and row.get("team") in teams and row.get("opponent") in teams
-    ]
+    player_rows = []
+    for source_row in profiles.get("player_patterns", []):
+        if (source_row.get("format") != fmt or source_row.get("gender") != gender
+                or source_row.get("team") not in teams or source_row.get("opponent") not in teams):
+            continue
+        row = dict(source_row)
+        if row.get("competition") == competition and row.get("venue") == venue:
+            row["history_scope"] = "same ground + competition"
+            row["_scope_rank"] = 0
+        elif row.get("competition") == competition:
+            row["history_scope"] = "same competition, other grounds"
+            row["_scope_rank"] = 1
+        else:
+            row["history_scope"] = "same format/gender, other competitions or grounds"
+            row["_scope_rank"] = 2
+        player_rows.append(row)
     player_rows.sort(key=lambda row: (
-        -int(row.get("centuries", 0)), -int(row.get("five_wicket_hauls", 0)),
-        -int(row.get("three_wicket_hauls", 0)), -int(row.get("milestone_50", 0)),
-        str(row.get("player", "")),
+        row["_scope_rank"], -int(row.get("centuries", 0)),
+        -int(row.get("five_wicket_hauls", 0)), -int(row.get("three_wicket_hauls", 0)),
+        -int(row.get("milestone_50", 0)), str(row.get("player", "")),
     ))
+    for row in player_rows:
+        row.pop("_scope_rank", None)
     return {
         "status": "available", "venue": venue, "format": fmt, "gender": gender,
         "venue_score_bands": profiles.get("venue_score_bands", {}).get(venue_key, []),
