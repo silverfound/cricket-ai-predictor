@@ -2,19 +2,26 @@ name: Checkpoint scenario model training
 
 on:
   workflow_dispatch:
+    inputs:
+      full_retrain:
+        description: "Only enable after a documented need for full ML retraining. Default refreshes ground profiles only."
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: checkpoint-model-research-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 jobs:
   train-candidate:
-    name: Train and validate the separate checkpoint scenario model
+    name: Refresh isolated checkpoint model components
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout research branch
         uses: actions/checkout@v4
@@ -29,26 +36,83 @@ jobs:
       - name: Install model runtime
         run: python -m pip install -r requirements.txt
 
-      - name: Test checkpoint extraction, profiles, and runtime inference
+      - name: Test checkpoint extraction, profiles, runtime, and frozen ground component
         run: |
-          python -m py_compile scripts/export_checkpoint_browser_model.py
+          python -m py_compile scripts/download_cricsheet_training_data.py
+          python -m py_compile scripts/checkpoint_scenario_data.py
+          python -m py_compile scripts/update_checkpoint_ground_component.py
           node --check script.js
           node tests/test_checkpoint_browser_runtime.js
           python -m unittest discover -s tests -p 'test_checkpoint_scenarios.py' -v
           python -m unittest discover -s tests -p 'test_checkpoint_runtime.py' -v
+          python -m unittest discover -s tests -p 'test_checkpoint_ground_component.py' -v
 
-      - name: Restore reusable Cricsheet archive cache
+      - name: Restore reusable Actions cache (optional speed-up only)
         uses: actions/cache@v4
         with:
           path: |
             /tmp/cricsheet-cache
             /tmp/advanced_training_matches.json
             /tmp/advanced_training_coverage.json
-          key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v2
+          key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v3
           restore-keys: |
+            cricsheet-${{ hashFiles('data/model_scope.json') }}-v2
             cricsheet-${{ hashFiles('data/model_scope.json') }}-v1
 
-      - name: Download only in-scope Cricsheet history
+      - name: Restore frozen, previously trained checkpoint model
+        if: ${{ !inputs.full_retrain }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="checkpoint-scenario-base-v1"
+          ASSET="checkpoint-scenario-base-v1.zip"
+          mkdir -p /tmp/frozen-base-download /tmp/frozen-base
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if ! gh release download "$TAG" --pattern "$ASSET" --pattern "$ASSET.sha256" --dir /tmp/frozen-base-download; then
+              echo "Base release exists without a usable frozen asset; restoring the verified original Actions artifact."
+              gh api repos/${{ github.repository }}/actions/artifacts/17774645310/zip > "/tmp/frozen-base-download/$ASSET"
+              echo "261403da5d739c05ac026d79ce96ce2359861259ed2f04deba5392990b095c1c  $ASSET" > "/tmp/frozen-base-download/$ASSET.sha256"
+              (cd /tmp/frozen-base-download && sha256sum -c "$ASSET.sha256")
+              gh release upload "$TAG" "/tmp/frozen-base-download/$ASSET" "/tmp/frozen-base-download/$ASSET.sha256" --clobber
+            fi
+          else
+            gh api repos/${{ github.repository }}/actions/artifacts/17774645310/zip > "/tmp/frozen-base-download/$ASSET"
+            echo "261403da5d739c05ac026d79ce96ce2359861259ed2f04deba5392990b095c1c  $ASSET" > "/tmp/frozen-base-download/$ASSET.sha256"
+            (cd /tmp/frozen-base-download && sha256sum -c "$ASSET.sha256")
+            gh release create "$TAG" "/tmp/frozen-base-download/$ASSET" "/tmp/frozen-base-download/$ASSET.sha256" \
+              --title "Frozen checkpoint scenario base model v1" \
+              --notes "Frozen successful model artifact from workflow run 51594733818 (artifact 17774645310). This base is reused for ground-only updates; no model weights are retrained."
+          fi
+
+          (cd /tmp/frozen-base-download && sha256sum -c "$ASSET.sha256")
+          unzip -oq "/tmp/frozen-base-download/$ASSET" -d /tmp/frozen-base
+          test -s /tmp/frozen-base/checkpoint_scenario_candidate.joblib
+          test -s /tmp/frozen-base/checkpoint_scenario_browser.json
+          test -s /tmp/frozen-base/checkpoint_scenario_report.json
+
+      - name: Restore durable Cricsheet master archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="cricsheet-training-data-v1"
+          mkdir -p /tmp/cricsheet-cache /tmp/cricsheet-release
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if gh release download "$TAG" --pattern "all_json.zip" --pattern "all_json.zip.sha256" --dir /tmp/cricsheet-release; then
+              cp /tmp/cricsheet-release/all_json.zip /tmp/cricsheet-cache/all_json.zip
+              cp /tmp/cricsheet-release/all_json.zip.sha256 /tmp/cricsheet-cache/all_json.zip.sha256
+              (cd /tmp/cricsheet-cache && sha256sum -c all_json.zip.sha256)
+              echo "CRICSHEET_DURABLE_ARCHIVE_RESTORED"
+            else
+              echo "CRICSHEET_RELEASE_ASSET_MISSING; source download will run once and republish it."
+            fi
+          else
+            echo "CRICSHEET_DURABLE_ARCHIVE_NOT_YET_CREATED; first successful source download will publish it."
+          fi
+
+      - name: Download or reuse the one Cricsheet master dataset
         run: |
           python scripts/download_cricsheet_training_data.py \
             --output /tmp/advanced_training_matches.json \
@@ -61,13 +125,34 @@ jobs:
             --states /tmp/checkpoint_states.json \
             --coverage /tmp/checkpoint_coverage.json
 
-      - name: Train and evaluate checkpoint scenario models
+      - name: Persist the verified Cricsheet master archive for future runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="cricsheet-training-data-v1"
+          ARCHIVE="/tmp/cricsheet-cache/all_json.zip"
+          test -s "$ARCHIVE"
+          sha256sum "$ARCHIVE" | awk '{print $1 "  all_json.zip"}' > /tmp/cricsheet-cache/all_json.zip.sha256
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ARCHIVE" /tmp/cricsheet-cache/all_json.zip.sha256 --clobber
+          else
+            gh release create "$TAG" "$ARCHIVE" /tmp/cricsheet-cache/all_json.zip.sha256 \
+              --title "Cricsheet master JSON history v1" \
+              --notes "One-time immutable master archive used by the isolated Cricket AI Pro research pipeline. Scope filtering remains in the repository code. Source: Cricsheet, ODC-BY 1.0; attribution: https://cricsheet.org/."
+          fi
+          echo "CRICSHEET_MASTER_ARCHIVE_SHA256=$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+
+      - name: Train full checkpoint ML model (explicit opt-in only)
+        if: ${{ inputs.full_retrain }}
         run: |
           python scripts/train_checkpoint_scenarios.py \
             --input /tmp/checkpoint_states.json \
             --model /tmp/checkpoint_scenario_candidate.joblib \
             --report /tmp/checkpoint_scenario_report.json
-      - name: Export browser-safe numerical model and verify Python parity
+
+      - name: Export browser model after explicitly approved full retraining
+        if: ${{ inputs.full_retrain }}
         run: |
           python scripts/export_checkpoint_browser_model.py \
             --input /tmp/checkpoint_states.json \
@@ -76,7 +161,34 @@ jobs:
             --output /tmp/checkpoint_scenario_browser.json
           test -s /tmp/checkpoint_scenario_browser.json
 
-      - name: Publish separate checkpoint model for Pages inference
+      - name: Reuse the frozen ML model without retraining
+        if: ${{ !inputs.full_retrain }}
+        run: |
+          cp /tmp/frozen-base/checkpoint_scenario_candidate.joblib /tmp/checkpoint_scenario_candidate.joblib
+          cp /tmp/frozen-base/checkpoint_scenario_report.json /tmp/checkpoint_scenario_report.json
+          cp /tmp/frozen-base/checkpoint_scenario_browser.json /tmp/checkpoint_scenario_browser_base.json
+
+      - name: Update only ground profiles and historical record data
+        if: ${{ !inputs.full_retrain }}
+        run: |
+          python scripts/update_checkpoint_ground_component.py \
+            --states /tmp/checkpoint_states.json \
+            --browser-model /tmp/checkpoint_scenario_browser_base.json \
+            --coverage /tmp/checkpoint_coverage.json \
+            --output /tmp/checkpoint_scenario_browser.json \
+            --report /tmp/checkpoint_ground_component_report.json
+          test -s /tmp/checkpoint_scenario_browser.json
+          test -s /tmp/checkpoint_ground_component_report.json
+          python - <<'PY'
+          import json
+          p=json.load(open('/tmp/checkpoint_scenario_browser.json', encoding='utf-8'))
+          m=p.get('ground_component_metadata', {})
+          assert m.get('ml_retraining_performed') is False
+          assert m.get('model_fingerprint')
+          print('FROZEN_MODEL_GROUND_ONLY_UPDATE_VERIFIED')
+          PY
+
+      - name: Publish isolated checkpoint model candidate
         uses: actions/upload-artifact@v4
         with:
           name: checkpoint-scenario-runtime
@@ -84,6 +196,7 @@ jobs:
             /tmp/checkpoint_scenario_candidate.joblib
             /tmp/checkpoint_scenario_report.json
             /tmp/checkpoint_scenario_browser.json
+            /tmp/checkpoint_ground_component_report.json
           if-no-files-found: error
           retention-days: 90
 
@@ -95,5 +208,6 @@ jobs:
             /tmp/advanced_training_coverage.json
             /tmp/checkpoint_coverage.json
             /tmp/checkpoint_scenario_report.json
+            /tmp/checkpoint_ground_component_report.json
           if-no-files-found: error
           retention-days: 30
