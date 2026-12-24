@@ -2245,7 +2245,7 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
 
 document.addEventListener("DOMContentLoaded", () => { fetchMatches(); });
 
-function checkpointManualScope(match, matchType, competitionTitle, payload) {
+function checkpointManualScope(match, matchType, competitionTitle, payload, team1, team2) {
     const rawType = String(payload?.format || match?.format_str || matchType || '').toLowerCase();
     const rawCompetition = String(payload?.competition || competitionTitle || match?.competition?.title || match?.competition_name || '').toLowerCase();
     const isHundred = rawCompetition.includes('the hundred') || /the hundred|hundred[- ]ball|100[- ]ball/.test(rawType);
@@ -2348,7 +2348,7 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     const root = document.getElementById('checkpoint-scenario-area');
     if (!root) return;
     const payload = match?.checkpoint_ai_prediction || {};
-    const scope = checkpointManualScope(match, matchType, competitionTitle, payload);
+    const scope = checkpointManualScope(match, matchType, competitionTitle, payload, team1, team2);
     const context = { match, team1, team2, matchType, competitionTitle, matchId, fmt: scope.fmt, competition: scope.competition, gender: scope.gender };
     window.__checkpointManualContext = context;
     const id = String(matchId || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_');
