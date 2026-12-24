@@ -48,7 +48,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Train the Hundred-only checkpoint component; other formats are excluded."
     )
-    parser.add_argument("--input", default="/content/checkpoint_states_with_hundred_candidate.json")
+    parser.add_argument("--input", default="/content/hundred_checkpoint_states.json")
     parser.add_argument("--model", default="/content/the_hundred_checkpoint_candidate.joblib")
     parser.add_argument("--report", default="/content/the_hundred_checkpoint_report.json")
     parser.add_argument("--minimum-split-states", type=int, default=50)
