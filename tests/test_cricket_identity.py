@@ -76,7 +76,7 @@ class CricketIdentityTests(unittest.TestCase):
 
     def test_franchise_teams_can_identify_league_without_series_title(self):
         result = resolve_match_identity(self.fixture(
-            competition="Season 2026", team1="Mumbai Indians", team2="Chennai Super Kings"
+            competition="", team1="Mumbai Indians", team2="Chennai Super Kings"
         ))
         self.assertEqual(result["competition"], "Indian Premier League")
         self.assertEqual(result["competition_type"], "franchise_league")
