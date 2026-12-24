@@ -22,6 +22,7 @@ except ModuleNotFoundError as exc:
     from team_identity import canonical_team_name
 
 T20_CHECKPOINTS = (6, 10, 15, 20)
+HUNDRED_CHECKPOINTS = (6, 10, 15, 20)
 ODI_CHECKPOINTS = (10, 20, 30, 40, 50)
 SUPPORTED_LEAGUE_LABELS = {
     "big bash league": "Big Bash League",
@@ -60,6 +61,33 @@ PROFILE_NUMERIC = [
     "bowling_comp_recent_economy_10", "bowling_comp_recent_wickets_10",
     "venue_first_innings_runs_avg_10", "venue_bat_first_win_rate_10",
     "matchup_win_rate_10",
+    "batting_matches_12m", "bowling_matches_12m", "batting_comp_matches_12m", "bowling_comp_matches_12m",
+    "batting_win_rate_12m", "batting_run_rate_12m", "batting_bowling_economy_12m",
+    "batting_bowling_wickets_12m", "batting_death_run_rate_12m", "batting_wickets_lost_12m",
+    "batting_comp_win_rate_12m", "batting_comp_run_rate_12m",
+    "bowling_win_rate_12m", "bowling_run_rate_12m", "bowling_bowling_economy_12m",
+    "bowling_bowling_wickets_12m", "bowling_death_run_rate_12m", "bowling_wickets_lost_12m",
+    "bowling_comp_win_rate_12m", "bowling_comp_run_rate_12m",
+    "competition_scoring_runs_12m", "competition_scoring_rate_12m",
+    "format_scoring_runs_12m", "format_scoring_rate_12m",
+    "batting_matches_3y", "bowling_matches_3y", "batting_comp_matches_3y", "bowling_comp_matches_3y",
+    "batting_win_rate_3y", "batting_run_rate_3y", "batting_bowling_economy_3y",
+    "batting_bowling_wickets_3y", "batting_death_run_rate_3y", "batting_wickets_lost_3y",
+    "batting_comp_win_rate_3y", "batting_comp_run_rate_3y",
+    "bowling_win_rate_3y", "bowling_run_rate_3y", "bowling_bowling_economy_3y",
+    "bowling_bowling_wickets_3y", "bowling_death_run_rate_3y", "bowling_wickets_lost_3y",
+    "bowling_comp_win_rate_3y", "bowling_comp_run_rate_3y",
+    "competition_scoring_runs_3y", "competition_scoring_rate_3y",
+    "format_scoring_runs_3y", "format_scoring_rate_3y",
+    "batting_matches_5y", "bowling_matches_5y", "batting_comp_matches_5y", "bowling_comp_matches_5y",
+    "batting_win_rate_5y", "batting_run_rate_5y", "batting_bowling_economy_5y",
+    "batting_bowling_wickets_5y", "batting_death_run_rate_5y", "batting_wickets_lost_5y",
+    "batting_comp_win_rate_5y", "batting_comp_run_rate_5y",
+    "bowling_win_rate_5y", "bowling_run_rate_5y", "bowling_bowling_economy_5y",
+    "bowling_bowling_wickets_5y", "bowling_death_run_rate_5y", "bowling_wickets_lost_5y",
+    "bowling_comp_win_rate_5y", "bowling_comp_run_rate_5y",
+    "competition_scoring_runs_5y", "competition_scoring_rate_5y",
+    "format_scoring_runs_5y", "format_scoring_rate_5y",
 ]
 DYNAMIC_NUMERIC = [
     "innings", "checkpoint", "runs", "wickets", "run_rate",
@@ -135,6 +163,10 @@ def _fixture_scope(match):
         else:
             gender = "male"
         return ("ODI", "International ODI", gender) if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup", "championship")) else (None, competition, gender)
+    if "the hundred" in comp_key or "hundred" in fmt_raw:
+        gender = str(match.get("gender") or "").casefold()
+        gender = "female" if "female" in gender or "women" in gender or "women" in comp_key else "male"
+        return "THE_HUNDRED", "The Hundred", gender
     if "t20" in fmt_raw or "twenty" in fmt_raw or "20 over" in fmt_raw:
         gender = str(match.get("gender") or "").casefold()
         if "female" in gender or "women" in gender or "women" in comp_key:
@@ -177,10 +209,10 @@ def _probability(artifact, row):
 def predict_checkpoint_state(artifact, *, fmt, gender, competition, venue,
                              batting_team, bowling_team, season, toss_decision,
                              toss_winner, innings, checkpoint, runs, wickets, target=0):
-    checkpoints = T20_CHECKPOINTS if fmt in {"T20", "T20I", "T20_LEAGUE"} else ODI_CHECKPOINTS
+    checkpoints = HUNDRED_CHECKPOINTS if fmt == "THE_HUNDRED" else (T20_CHECKPOINTS if fmt in {"T20", "T20I", "T20_LEAGUE"} else ODI_CHECKPOINTS)
     if int(checkpoint) not in checkpoints:
         return None
-    total_overs = 20 if fmt in {"T20", "T20I", "T20_LEAGUE"} else 50
+    total_overs = 50 if fmt == "ODI" else 20
     overs_remaining = max(0.0, total_overs - float(checkpoint))
     target = float(target or 0)
     runs_required = max(0.0, target - float(runs)) if int(innings) == 2 and target else 0.0
