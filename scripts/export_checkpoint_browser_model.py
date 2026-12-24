@@ -17,7 +17,6 @@ import pandas as pd
 from catboost import CatBoostClassifier, CatBoostRegressor, Pool
 from sklearn.feature_extraction import DictVectorizer
 from sklearn.linear_model import LogisticRegression
-from scipy.sparse import csr_matrix
 
 try:
     from scripts.train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics, _build_inference_profiles
@@ -410,6 +409,8 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
         "intercept": float(calibrator.intercept_[0]),
     }
     research = joblib.load(research_artifact_path)
+    if research.get("model_type") != "checkpoint_scenario_research_only":
+        raise RuntimeError("Unexpected research artifact type; refusing to export candidate")
     inference_profiles = dict(historical_profiles)
     inference_profiles["historical_records"] = _build_historical_record_profiles(
         frame.loc[frame["date"] < pd.Timestamp("2025-01-01")]
