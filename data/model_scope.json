@@ -1,22 +1,19 @@
 {
   "schema_version": 1,
-  "description": "Model-only scope. Cricsheet historical sources include men's and women's competitions; format and gender remain separate in all model histories.",
+  "description": "Model-only scope. Cricsheet historical sources include men's and women's competitions; format and gender remain separate in all model histories. All approved competitions are ingested from one immutable master JSON archive, then filtered by verified match type, team type, competition and gender.",
   "formats": {
     "odi": {
       "label": "International ODI",
-      "source_archive": "odis_json.zip",
       "team_type": "international",
       "match_type": "ODI"
     },
     "t20_international": {
       "label": "International T20",
-      "source_archive": "t20s_json.zip",
       "team_type": "international",
       "match_type": "T20"
     },
     "the_hundred": {
       "label": "The Hundred (100-ball)",
-      "source_archive": "hnd_json.zip",
       "team_type": "club",
       "match_type": "T20",
       "balls_per_over": 5,
@@ -28,26 +25,26 @@
     }
   },
   "existing_t20_leagues": {
-    "Big Bash League": "bbl_json.zip",
-    "Women's Big Bash League": "wbb_json.zip",
-    "Bangladesh Premier League": "bpl_json.zip",
-    "Caribbean Premier League": "cpl_json.zip",
-    "Women's Caribbean Premier League": "wcl_json.zip",
-    "Indian Premier League": "ipl_json.zip",
-    "International League T20": "ilt_json.zip",
-    "Lanka Premier League": "lpl_json.zip",
-    "Major League Cricket": "mlc_json.zip",
-    "Nepal Premier League": "npl_json.zip",
-    "Pakistan Super League": "psl_json.zip",
-    "SA20": "sat_json.zip",
-    "Women's Premier League": "wpl_json.zip",
-    "T20 Blaze": "blz_female_json.zip",
-    "Charlotte Edwards Cup": "cec_female_json.zip",
-    "FairBreak Invitational Tournament": "frb_female_json.zip",
-    "Women's Super Smash": "ssm_female_json.zip",
-    "Women's T20 Blast": "wtb_female_json.zip",
-    "Women's T20 Challenge": "wtc_female_json.zip",
-    "Women's Cricket Super League": "wsl_female_json.zip"
+    "Big Bash League": "all_json.zip",
+    "Women's Big Bash League": "all_json.zip",
+    "Bangladesh Premier League": "all_json.zip",
+    "Caribbean Premier League": "all_json.zip",
+    "Women's Caribbean Premier League": "all_json.zip",
+    "Indian Premier League": "all_json.zip",
+    "International League T20": "all_json.zip",
+    "Lanka Premier League": "all_json.zip",
+    "Major League Cricket": "all_json.zip",
+    "Nepal Premier League": "all_json.zip",
+    "Pakistan Super League": "all_json.zip",
+    "SA20": "all_json.zip",
+    "Women's Premier League": "all_json.zip",
+    "T20 Blaze": "all_json.zip",
+    "Charlotte Edwards Cup": "all_json.zip",
+    "FairBreak Invitational Tournament": "all_json.zip",
+    "Women's Super Smash": "all_json.zip",
+    "Women's T20 Blast": "all_json.zip",
+    "Women's T20 Challenge": "all_json.zip",
+    "Women's Cricket Super League": "all_json.zip"
   },
   "observed_current_t20_competitions_without_verified_cricsheet_archive": [
     "Oman D20 League",
@@ -61,5 +58,6 @@
     "Domestic ODI / List A",
     "T10",
     "unknown or unverified competition types"
-  ]
+  ],
+  "master_archive": "all_json.zip"
 }
