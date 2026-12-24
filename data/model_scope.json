@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Model-only scope. This file does not create or alter live fixtures, teams, leagues, or providers.",
+  "description": "Model-only scope. Cricsheet historical sources include men's and women's competitions; format and gender remain separate in all model histories.",
   "formats": {
     "odi": {
       "label": "International ODI",
@@ -40,7 +40,13 @@
     "Nepal Premier League": "npl_json.zip",
     "Pakistan Super League": "psl_json.zip",
     "SA20": "sat_json.zip",
-    "Women's Premier League": "wpl_json.zip"
+    "Women's Premier League": "wpl_json.zip",
+    "T20 Blaze": "blz_female_json.zip",
+    "Charlotte Edwards Cup": "cec_female_json.zip",
+    "FairBreak Invitational Tournament": "frb_female_json.zip",
+    "Women's Super Smash": "ssm_female_json.zip",
+    "Women's T20 Blast": "wtb_female_json.zip",
+    "Women's T20 Challenge": "wtc_female_json.zip"
   },
   "observed_current_t20_competitions_without_verified_cricsheet_archive": [
     "Oman D20 League",
