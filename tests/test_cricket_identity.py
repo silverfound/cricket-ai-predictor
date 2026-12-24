@@ -113,6 +113,18 @@ class CricketIdentityTests(unittest.TestCase):
         self.assertTrue(result["ready"])
         self.assertEqual(result["venue"], "Barabati Stadium")
 
+    def test_nested_provider_alternate_names_are_resolved(self):
+        result = resolve_match_identity({
+            "match_type": "T20 International",
+            "team1": {"team_name": "India"},
+            "team2": {"display_name": "Sri Lanka"},
+            "venue": {"ground_name": "Barabati Stadium"},
+            "series_name": "India tour",
+        })
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["format"], "T20I")
+        self.assertEqual(result["venue"], "Barabati Stadium")
+
     def test_team_gender_does_not_mix_womens_and_mens_fixtures(self):
         result = resolve_match_identity(self.fixture(
             team1="India Women", team2="Sri Lanka Women", competition="Women's T20 World Cup"
