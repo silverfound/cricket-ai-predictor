@@ -1,4 +1,6 @@
 import unittest
+
+# Regression coverage for independent player-history display.
 import pandas as pd
 
 from scripts.export_checkpoint_browser_model import _build_historical_record_profiles
