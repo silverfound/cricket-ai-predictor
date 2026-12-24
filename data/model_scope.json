@@ -46,7 +46,8 @@
     "FairBreak Invitational Tournament": "frb_female_json.zip",
     "Women's Super Smash": "ssm_female_json.zip",
     "Women's T20 Blast": "wtb_female_json.zip",
-    "Women's T20 Challenge": "wtc_female_json.zip"
+    "Women's T20 Challenge": "wtc_female_json.zip",
+    "Women's Cricket Super League": "wsl_female_json.zip"
   },
   "observed_current_t20_competitions_without_verified_cricsheet_archive": [
     "Oman D20 League",
