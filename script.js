@@ -2378,7 +2378,15 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
         const bundle = await window.__checkpointBrowserModelPromise;
         if (!bundle.innings_score_projection) throw new Error('Both-innings score projection model is not published yet');
         const checkpoints = context.fmt === 'ODI' ? [10,20,30,40,50] : (context.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
-        const venue = String(context.venue || context.match?.venue?.name || context.match?.venue || context.match?.ground?.name || context.match?.ground_name || '').trim();
+        const rawVenue = String(context.venue || context.match?.venue?.name || context.match?.venue || context.match?.ground?.name || context.match?.ground_name || '').trim();
+        if (!window.__checkpointGroundRegistryPromise) {
+            window.__checkpointGroundRegistryPromise = fetch('data/grounds.json', { cache: 'force-cache' })
+                .then(response => response.ok ? response.json() : null)
+                .then(data => Array.isArray(data?.grounds) ? data.grounds : [])
+                .catch(() => []);
+        }
+        const groundRegistry = await window.__checkpointGroundRegistryPromise;
+        const venue = window.CatBoostJsonRuntime.normalizeVenueName(rawVenue, groundRegistry) || rawVenue;
         const season = String(context.match?.season || (context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear()));
         const canonical = value => typeof canonicalCricketTeamName === 'function' ? (canonicalCricketTeamName(value) || value) : value;
         const first = canonical(firstBattingTeam);
