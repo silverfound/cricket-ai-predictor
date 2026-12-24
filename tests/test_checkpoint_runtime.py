@@ -223,6 +223,32 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(odi, ("ODI", "International ODI", "female"))
         self.assertEqual(t20, ("T20I", "International T20", "female"))
 
+    def test_bilateral_tour_name_with_national_sides_resolves_to_t20i(self):
+        result = _fixture_scope({
+            "format_str": "T20",
+            "competition": {"title": "Sri Lanka in India"},
+            "gender": "male",
+            "teama": {"name": "India"}, "teamb": {"name": "Sri Lanka"},
+        })
+        self.assertEqual(result, ("T20I", "International T20", "male"))
+
+    def test_bilateral_womens_tour_name_with_national_sides_resolves_to_womens_t20i(self):
+        result = _fixture_scope({
+            "format_str": "T20",
+            "competition": {"title": "Sri Lanka in India"},
+            "gender": "female",
+            "teama": {"name": "India Women"}, "teamb": {"name": "Sri Lanka Women"},
+        })
+        self.assertEqual(result, ("T20I", "International T20", "female"))
+
+    def test_domestic_t20_franchises_do_not_become_international(self):
+        result = _fixture_scope({
+            "format_str": "T20",
+            "competition": {"title": "Big Bash League"},
+            "teama": {"name": "Melbourne Renegades"}, "teamb": {"name": "Hobart Hurricanes"},
+        })
+        self.assertEqual(result, ("T20_LEAGUE", "Big Bash League", "male"))
+
     def test_t20_international_uses_trained_t20i_format_label(self):
         fmt, competition, gender = _fixture_scope({
             "format_str": "T20",
