@@ -98,6 +98,25 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         bowling = _team_match_stats(match, "Bowlers")
         self.assertAlmostEqual(bowling["bowling_economy"], 50 / 6)
 
+    def test_delivery_parser_preserves_batter_and_bowler_milestone_stats(self):
+        from scripts.cricsheet_features import extract_innings_summary
+        innings = {"team": "Batting", "overs": [{"over": 0, "deliveries": [
+            {"batter": "Star Batter", "bowler": "Strike Bowler",
+             "runs": {"batter": 100, "total": 100, "extras": 0}, "extras": {}},
+            {"batter": "Star Batter", "bowler": "Strike Bowler",
+             "runs": {"batter": 0, "total": 0, "extras": 0}, "extras": {},
+             "wickets": [{"kind": "bowled", "player_out": "Star Batter"}]},
+            {"batter": "Other Batter", "bowler": "Strike Bowler",
+             "runs": {"batter": 0, "total": 0, "extras": 0}, "extras": {},
+             "wickets": [{"kind": "caught", "player_out": "Other Batter"}]},
+            {"batter": "Third Batter", "bowler": "Strike Bowler",
+             "runs": {"batter": 0, "total": 0, "extras": 0}, "extras": {},
+             "wickets": [{"kind": "lbw", "player_out": "Third Batter"}]},
+        ]}]}
+        summary = extract_innings_summary(innings, "T20I", 6)
+        self.assertEqual(summary["batters"]["Star Batter"]["runs"], 100)
+        self.assertEqual(summary["bowlers"]["Strike Bowler"]["wickets"], 3)
+
     def test_hundred_phase_boundaries_follow_five_ball_sets(self):
         from scripts.cricsheet_features import _phase
         self.assertEqual(_phase(4, "THE_HUNDRED"), "powerplay")
