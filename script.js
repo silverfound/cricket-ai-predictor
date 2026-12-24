@@ -1880,7 +1880,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             return '<div style="border-top:1px solid #334155;padding:6px 2px;font-size:10px;">' +
                 '<b>' + escapeScenarioText(row.player) + '</b> (' + escapeScenarioText(row.role) + ') — ' +
                 escapeScenarioText(row.team) + ' vs ' + escapeScenarioText(row.opponent) + ': ' +
-                details + '; team result ' + escapeScenarioText(row.team_wins) + 'W/' +
+                details + '; ' + escapeScenarioText(row.appearances) + ' qualifying matches; ' + escapeScenarioText(row.history_scope || 'historical record') + '; team result ' + escapeScenarioText(row.team_wins) + 'W/' +
                 escapeScenarioText(row.team_losses) + 'L (' + escapeScenarioText(row.first_date) +
                 ' to ' + escapeScenarioText(row.last_date) + ')</div>';
         }).join("");
@@ -1896,7 +1896,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             (h2h ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Head-to-head — all grounds</b>' + h2h + '</div>' : '') +
             ((records.competition_head_to_head || []).length ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Head-to-head — this competition</b>' + records.competition_head_to_head.map(row => '<div style="border-top:1px solid #334155;padding:5px 2px;font-size:10px;">' + escapeScenarioText(row.team) + ' vs ' + escapeScenarioText(row.opponent) + ': ' + escapeScenarioText(row.wins) + '/' + escapeScenarioText(row.matches) + ' wins (' + escapeScenarioText(row.win_rate) + '%)</div>').join('') + '</div>' : '') +
             (checkpoints ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Historical checkpoint situations</b>' + checkpoints + '</div>' : '') +
-            (playerPatterns ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Player milestones at this ground in this competition</b>' + playerPatterns + '</div>' : '') +
+            (playerPatterns ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Relevant player milestones — venue, competition and broader format history</b>' + playerPatterns + '</div>' : '') +
             '<p style="font-size:9px;color:#94a3b8;margin-top:7px;">Sample counts are shown; small samples are not guarantees.</p></details>';
     };
     const renderScenarioGroup = (scenarios, heading, openFirst) => {
