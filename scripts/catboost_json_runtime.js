@@ -42,11 +42,11 @@
     return {};
   }
   function normalizeVenueName(value, grounds) {
-    const raw = String(value || '').trim().replace(/\\s+/g, ' ');
+    const raw = String(value || '').trim().replace(/\s+/g, ' ');
     if (!raw) return '';
     const normalize = text => String(text || '').normalize('NFKD').toLowerCase()
-      .replace(/[\\u0300-\\u036f]/g, '').replace(/&/g, ' and ')
-      .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+      .replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ')
+      .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
     const target = normalize(raw);
     const matches = [];
     for (const ground of Array.isArray(grounds) ? grounds : []) {
