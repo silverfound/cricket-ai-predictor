@@ -73,7 +73,7 @@ def fetch_archive(archive_name, attempts=6):
                 },
             )
             if response.status_code == 415:
-                preview = response.content[:240].decode("utf-8", errors="replace").replace("\\n", " ")
+                preview = response.content[:240].decode("utf-8", errors="replace").replace("\n", " ")
                 raise ValueError(
                     "Cricsheet rejected the archive request with HTTP 415; "
                     f"content_type={response.headers.get('Content-Type')}, "
