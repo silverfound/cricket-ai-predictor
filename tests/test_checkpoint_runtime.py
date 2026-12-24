@@ -31,7 +31,7 @@ class CheckpointRuntimeTests(unittest.TestCase):
 
     def test_historical_record_profiles_are_separate_and_sample_counted(self):
         rows = []
-        for match_id, score, won in (("m1", 180, 1), ("m2", 185, 0), ("m3", 178, 1)):
+        for match_id, score, won in (("m1", 180, 1), ("m2", 185, 0), ("m3", 188, 1)):
             for innings in (1, 2):
                 rows.append({
                     "date": "2025-01-01", "match_id": match_id, "innings": innings,
@@ -45,7 +45,7 @@ class CheckpointRuntimeTests(unittest.TestCase):
         profiles = _build_historical_record_profiles(pd.DataFrame(rows))
         venue = profiles["venue_score_bands"]["T20I|male|Sharjah"]
         band = next(item for item in venue if item["score_from"] == 180)
-        self.assertEqual(band["matches"], 1)  # one score in the 180-199 band
+        self.assertEqual(band["matches"], 3)
         matchup = profiles["venue_matchup_score_bands"]["T20I|male|Sharjah|Pakistan|India"]
         self.assertEqual(matchup[0]["defended"], 2)
         checkpoint = next(iter(profiles["checkpoint_states"].values()))
