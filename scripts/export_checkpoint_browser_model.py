@@ -17,6 +17,7 @@ import pandas as pd
 from catboost import CatBoostClassifier, CatBoostRegressor, Pool
 from sklearn.feature_extraction import DictVectorizer
 from sklearn.linear_model import LogisticRegression
+from scipy.sparse import csr_matrix
 
 try:
     from scripts.train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics
@@ -74,6 +75,112 @@ def _json_raw_probability(model_json, row):
 def _sigmoid(value):
     return 1.0 / (1.0 + np.exp(-np.clip(value, -40, 40)))
 
+
+
+def _scenario_profile_for_row(profiles, row):
+    """Mirror browser runtime fallback order using pre-test history only."""
+    def val(name):
+        item = row.get(name)
+        return "__UNKNOWN__" if item is None or pd.isna(item) or str(item) == "" else str(item)
+    fmt, gender, comp, venue = val("format"), val("gender"), val("competition"), val("venue")
+    bat, bowl = val("batting_team"), val("bowling_team")
+    inns, cp = str(int(row["innings"])), str(int(row["checkpoint"]))
+    candidates = [
+        ("exact", [fmt, gender, comp, venue, bat, bowl, inns, cp], "exact_competition_venue_batting_bowling"),
+        ("cross_competition", [fmt, gender, venue, bat, bowl, inns, cp], "venue_batting_bowling_across_competitions"),
+        ("venue_batting_team", [fmt, gender, venue, bat, inns, cp], "venue_and_batting_team"),
+        ("venue_bowling_team", [fmt, gender, venue, bowl, inns, cp], "venue_and_bowling_team"),
+        ("venue", [fmt, gender, venue, inns, cp], "venue_across_teams"),
+        ("team_matchup", [fmt, gender, bat, bowl, inns, cp], "team_matchup_across_venues"),
+        ("batting_team", [fmt, gender, bat, inns, cp], "batting_team_across_venues"),
+        ("bowling_team", [fmt, gender, bowl, inns, cp], "bowling_team_across_venues"),
+        ("competition", [fmt, gender, comp, inns, cp], "competition_baseline"),
+        ("format", [fmt, gender, inns, cp], "format_baseline"),
+    ]
+    mapping = profiles.get("venue_batting_bowling_scenarios", {})
+    for level, parts, source in candidates:
+        profile = mapping.get(level + ":" + "|".join(parts))
+        if not profile or int(profile.get("sample_matches", 0)) < 3:
+            continue
+        metric = "target_ratio_q50" if int(row["innings"]) == 2 else "score_q50"
+        if profile.get(metric) is not None and np.isfinite(float(profile[metric])):
+            return profile, source
+    return {}, "model_only_no_matching_history"
+
+
+def _evaluate_scenario_forecasts(test_frame, model_predictions, profiles):
+    replay = test_frame.reset_index(drop=True).copy()
+    replay["actual"] = pd.to_numeric(replay["runs"], errors="coerce")
+    replay["model"] = np.maximum(0.0, np.asarray(model_predictions, dtype=float))
+    replay["scenario"] = np.nan
+    replay["weight"] = 0.0
+    replay["samples"] = 0
+    replay["source"] = "model_only_no_matching_history"
+    for index, row in replay.iterrows():
+        profile, source = _scenario_profile_for_row(profiles, row)
+        samples = int(profile.get("sample_matches", 0))
+        if int(row["innings"]) == 2:
+            target = pd.to_numeric(pd.Series([row.get("target")]), errors="coerce").iloc[0]
+            ratio = profile.get("target_ratio_q50")
+            scenario = float(ratio) * float(target) if pd.notna(target) and target > 0 and ratio is not None else np.nan
+        else:
+            median = profile.get("score_q50")
+            scenario = float(median) if median is not None else np.nan
+        weight = min(0.4, samples / (samples + 20.0)) if np.isfinite(scenario) and samples >= 3 else 0.0
+        replay.at[index, "scenario"] = scenario
+        replay.at[index, "weight"] = weight
+        replay.at[index, "samples"] = samples
+        replay.at[index, "source"] = source
+    replay["blend"] = replay["weight"] * replay["scenario"].fillna(replay["model"]) + (1.0 - replay["weight"]) * replay["model"]
+    replay = replay.loc[replay["actual"].notna()].copy()
+    def mae(a, p):
+        return float(np.mean(np.abs(np.asarray(a, dtype=float) - np.asarray(p, dtype=float))))
+    ground_sources = {"exact_competition_venue_batting_bowling", "venue_batting_bowling_across_competitions",
+                      "venue_and_batting_team", "venue_and_bowling_team", "venue_across_teams"}
+    overall = {
+        "test_states": int(len(replay)),
+        "model_only_mae_runs": mae(replay["actual"], replay["model"]),
+        "scenario_blended_mae_runs": mae(replay["actual"], replay["blend"]),
+        "scenario_coverage_rate": float((replay["weight"] > 0).mean()) if len(replay) else 0.0,
+        "ground_specific_states": int(replay["source"].isin(ground_sources).sum()),
+        "scenario_source_counts": {str(k): int(v) for k, v in replay["source"].value_counts().items()},
+    }
+    by_ground = {}
+    for keys, group in replay.groupby(["format", "gender", "venue", "innings", "checkpoint"], dropna=False):
+        if group["match_id"].nunique() < 5:
+            continue
+        by_ground["|".join(str(v) for v in keys)] = {
+            "matches": int(group["match_id"].nunique()), "states": int(len(group)),
+            "model_only_mae_runs": mae(group["actual"], group["model"]),
+            "scenario_blended_mae_runs": mae(group["actual"], group["blend"]),
+            "ground_specific_scenario_rate": float(group["source"].isin(ground_sources).mean()),
+            "scenario_source_counts": {str(k): int(v) for k, v in group["source"].value_counts().items()},
+        }
+    by_format = {}
+    for fmt, group in replay.groupby("format", dropna=False):
+        by_format[str(fmt)] = {
+            "matches": int(group["match_id"].nunique()), "states": int(len(group)),
+            "model_only_mae_runs": mae(group["actual"], group["model"]),
+            "scenario_blended_mae_runs": mae(group["actual"], group["blend"]),
+            "scenario_coverage_rate": float((group["weight"] > 0).mean()),
+        }
+    return {"overall": overall, "by_format": by_format, "by_ground_innings_checkpoint": by_ground}
+
+
+def _venue_ablation(px_test, feature_names, model, actual):
+    indices = [i for i, name in enumerate(feature_names) if name.startswith("cat|venue|")]
+    if not indices:
+        raise RuntimeError("Projection model has no venue categorical features to ablate")
+    without_venue = px_test.copy().tolil()
+    without_venue[:, indices] = 0.0
+    predictions = np.maximum(0.0, model.predict(without_venue.tocsr()))
+    with_venue = np.maximum(0.0, model.predict(px_test))
+    return {
+        "venue_feature_count": int(len(indices)),
+        "with_venue_mae_runs": float(np.mean(np.abs(actual - with_venue))),
+        "venue_zeroed_mae_runs": float(np.mean(np.abs(actual - predictions))),
+        "mae_improvement_from_venue": float(np.mean(np.abs(actual - predictions)) - np.mean(np.abs(actual - with_venue))),
+    }
 
 
 def _build_historical_record_profiles(frame):
