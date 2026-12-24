@@ -46,9 +46,17 @@ try:
     _TEAM_COMPETITION_DATA = json.loads(TEAM_COMPETITION_PATH.read_text(encoding="utf-8"))
 except (OSError, ValueError):
     _TEAM_COMPETITION_DATA = {"teams": []}
+def _team_registry_key(value: Any) -> str:
+    tokens = re.sub(r"[^a-z0-9]+", " ", str(value or "").casefold()).split()
+    tokens = [token for token in tokens if token not in {"women", "woman", "female", "men", "male"}]
+    if tokens and tokens[-1] == "w":
+        tokens.pop()
+    return " ".join(tokens)
+
+
 TEAM_COMPETITION_INDEX: dict[tuple[str, str], set[str]] = {}
 for item in _TEAM_COMPETITION_DATA.get("teams", []):
-    team_key = re.sub(r"[^a-z0-9]+", " ", str(item.get("team") or "").casefold()).strip()
+    team_key = _team_registry_key(item.get("team"))
     gender_key = str(item.get("gender") or "male").casefold()
     competition_name = str(item.get("competition") or "").strip()
     if team_key and competition_name:
@@ -114,7 +122,7 @@ def _resolve_team_competition(teams: list[str], gender: str) -> str:
         return ""
     mapped = []
     for team in teams:
-        key = _norm(canonical_team_name(team))
+        key = _team_registry_key(canonical_team_name(team))
         competitions = TEAM_COMPETITION_INDEX.get((key, gender), set())
         if len(competitions) != 1:
             return ""
