@@ -37,14 +37,10 @@ def _row_dict(row):
     return values
 
 
-# Pre-innings score projections for BOTH innings. Exclude current score and
-# wicket fields; keep innings number and the second-innings target because the
-# chase target is known before the second innings begins. The browser runtime
-# also blends this model with sample-counted venue/team/opponent history at each checkpoint.
-PROJECTION_NUMERIC = [name for name in NUMERIC if name not in {
-    "runs", "wickets", "run_rate", "overs_remaining",
-    "runs_required", "required_rate",
-}]
+# State-aware score projection: each example starts at a completed checkpoint
+# (or 0/0 before play) and predicts the runs added by a later checkpoint.
+# Current score, wickets, rate and remaining overs are intentional features.
+PROJECTION_NUMERIC = list(dict.fromkeys([*NUMERIC, "target_checkpoint"]))
 
 
 def _projection_row_dict(row):
@@ -56,6 +52,36 @@ def _projection_row_dict(row):
         value = pd.to_numeric(pd.Series([row.get(name)]), errors="coerce").iloc[0]
         values[f"num|{name}"] = float(value) if pd.notna(value) else -1.0
     return values
+
+
+def _projection_transition_rows(frame):
+    """Build within-innings state -> future-checkpoint run transitions."""
+    transitions = []
+    for _, group in frame.sort_values("checkpoint").groupby(["match_id", "innings"], sort=False):
+        if len(group) < 2:
+            continue
+        states = group.to_dict("records")
+        first = dict(states[0])
+        innings = int(pd.to_numeric(pd.Series([first.get("innings")]), errors="coerce").fillna(1).iloc[0])
+        max_units = 50 if str(first.get("format")) == "ODI" else 20
+        start = dict(first)
+        chase_target = float(first.get("target") or 0)
+        start.update({"checkpoint": 0, "runs": 0, "wickets": 0, "run_rate": 0.0,
+                      "overs_remaining": max_units, "runs_required": chase_target if innings == 2 else 0,
+                      "required_rate": chase_target / max_units if innings == 2 else 0.0})
+        for source in [start, *states]:
+            source_cp = int(source.get("checkpoint") or 0)
+            source_runs = int(source.get("runs") or 0)
+            for future in states:
+                target_cp = int(future.get("checkpoint") or 0)
+                if target_cp <= source_cp:
+                    continue
+                target_runs = int(future.get("runs") or 0)
+                row = dict(source)
+                row["target_checkpoint"] = target_cp
+                row["remaining_runs"] = max(0, target_runs - source_runs)
+                transitions.append(row)
+    return pd.DataFrame(transitions)
 
 
 def _json_raw_probability(model_json, row):
@@ -326,27 +352,29 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
     if max_raw_error > 1e-10:
         raise RuntimeError(f"Browser JSON parity failed: max raw probability error {max_raw_error}")
 
-    # Train one pre-innings cumulative-score model across both innings.
-    # For innings two, target is known at the start of the chase and is a valid
-    # context feature; current runs/wickets are deliberately excluded.
-    projection_train = train
-    projection_calibration = calibration
-    projection_test = test
-    projection_counts = {"train_states": int(projection_train.sum()),
-                         "calibration_states": int(projection_calibration.sum()),
-                         "test_states": int(projection_test.sum()),
-                         "first_innings_test_states": int((projection_test & pd.to_numeric(frame["innings"], errors="coerce").eq(1)).sum()),
-                         "second_innings_test_states": int((projection_test & pd.to_numeric(frame["innings"], errors="coerce").eq(2)).sum())}
-    if min(projection_counts["train_states"], projection_counts["calibration_states"], projection_counts["test_states"], projection_counts["first_innings_test_states"], projection_counts["second_innings_test_states"]) < 500:
-        raise RuntimeError(f"Insufficient first/second innings projection states: {projection_counts}")
+    # Train a dynamic state -> future-checkpoint remaining-runs model.
+    projection_frame = _projection_transition_rows(frame)
+    if projection_frame.empty:
+        raise RuntimeError("No valid within-innings score transitions were created")
+    projection_train = projection_frame["date"] < pd.Timestamp("2024-01-01")
+    projection_calibration = ((projection_frame["date"] >= pd.Timestamp("2024-01-01")) &
+                              (projection_frame["date"] < pd.Timestamp("2025-01-01")))
+    projection_test = projection_frame["date"] >= pd.Timestamp("2025-01-01")
+    projection_counts = {"train_transitions": int(projection_train.sum()),
+                         "calibration_transitions": int(projection_calibration.sum()),
+                         "test_transitions": int(projection_test.sum()),
+                         "first_innings_test_transitions": int((projection_test & pd.to_numeric(projection_frame["innings"], errors="coerce").eq(1)).sum()),
+                         "second_innings_test_transitions": int((projection_test & pd.to_numeric(projection_frame["innings"], errors="coerce").eq(2)).sum())}
+    if min(projection_counts.values()) < 500:
+        raise RuntimeError(f"Insufficient chronological first/second innings transitions: {projection_counts}")
     projection_vectorizer = DictVectorizer(sparse=True, sort=True)
     px_train = projection_vectorizer.fit_transform(
-        [_projection_row_dict(row) for row in frame.loc[projection_train].to_dict("records")])
+        [_projection_row_dict(row) for row in projection_frame.loc[projection_train].to_dict("records")])
     px_test = projection_vectorizer.transform(
-        [_projection_row_dict(row) for row in frame.loc[projection_test].to_dict("records")])
+        [_projection_row_dict(row) for row in projection_frame.loc[projection_test].to_dict("records")])
     projection_names = projection_vectorizer.get_feature_names_out().tolist()
-    projection_y_train = pd.to_numeric(frame.loc[projection_train, "runs"], errors="coerce").to_numpy(float)
-    projection_y_test = pd.to_numeric(frame.loc[projection_test, "runs"], errors="coerce").to_numpy(float)
+    projection_y_train = pd.to_numeric(projection_frame.loc[projection_train, "remaining_runs"], errors="coerce").to_numpy(float)
+    projection_y_test = pd.to_numeric(projection_frame.loc[projection_test, "remaining_runs"], errors="coerce").to_numpy(float)
     projection_model = CatBoostRegressor(iterations=700, depth=7, learning_rate=0.035,
                                          loss_function="RMSE", eval_metric="MAE",
                                          l2_leaf_reg=6, random_seed=143, verbose=False,
@@ -356,12 +384,7 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
     projection_errors = np.abs(projection_y_test - projection_predictions)
     projection_mae = float(np.mean(projection_errors))
     projection_rmse = float(np.sqrt(np.mean((projection_y_test - projection_predictions) ** 2)))
-    projection_test_frame = frame.loc[projection_test].reset_index(drop=True)
-    # Strictly pre-test history: 2025+ outcomes are never used as scenario inputs.
-    historical_profiles = _build_inference_profiles(frame.loc[frame["date"] < pd.Timestamp("2025-01-01")])
-    scenario_forecast_validation = _evaluate_scenario_forecasts(
-        projection_test_frame, projection_predictions, historical_profiles
-    )
+    projection_test_frame = projection_frame.loc[projection_test].reset_index(drop=True)
     venue_ablation_validation = _venue_ablation(
         px_test, projection_names, projection_model, projection_y_test
     )
@@ -369,12 +392,12 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
     for innings_number in (1, 2):
         mask = pd.to_numeric(projection_test_frame["innings"], errors="coerce").eq(innings_number).to_numpy()
         if int(mask.sum()) == 0:
-            raise RuntimeError(f"No chronological holdout projection rows for innings {innings_number}")
+            raise RuntimeError(f"No chronological holdout transitions for innings {innings_number}")
         errors = projection_errors[mask]
         projection_by_innings[str(innings_number)] = {
-            "test_states": int(mask.sum()),
-            "mae_runs": float(np.mean(errors)),
-            "rmse_runs": float(np.sqrt(np.mean(errors ** 2))),
+            "test_transitions": int(mask.sum()),
+            "mae_remaining_runs": float(np.mean(errors)),
+            "rmse_remaining_runs": float(np.sqrt(np.mean(errors ** 2))),
         }
     with tempfile.TemporaryDirectory() as directory:
         projection_path = Path(directory) / "innings_score_projection.json"
@@ -430,15 +453,15 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
             "validation": {"chronological_split": {"train_before": "2024-01-01",
                                                        "calibration": "2024 calendar year",
                                                        "test_from": "2025-01-01", **projection_counts},
-                           "test_mae_runs": projection_mae,
-                           "test_rmse_runs": projection_rmse,
+                           "test_mae_remaining_runs": projection_mae,
+                           "test_rmse_remaining_runs": projection_rmse,
                            "test_metrics_by_innings": projection_by_innings,
                            "scenario_forecast_validation": scenario_forecast_validation,
                            "venue_feature_ablation": venue_ablation_validation,
                            "historical_venue_batting_bowling_scenarios": int(len(historical_profiles.get("venue_batting_bowling_scenarios", {}))),
                            "json_parity_max_abs_error": projection_parity_error,
-                           "test_states": int(len(projection_y_test))},
-            "target_definition": "Cumulative innings runs at the selected checkpoint, predicted before the innings starts using fixture, toss, Elo and historical context only; innings two also uses the known chase target."
+                           "test_transitions": int(len(projection_y_test))},
+            "target_definition": "Additional runs from the supplied current checkpoint state to a later target checkpoint, using current runs, wickets, run rate, remaining overs and match context."
         },
         "calibrator": calibration_data,
         "inference_profiles": inference_profiles,
