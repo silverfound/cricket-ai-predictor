@@ -160,6 +160,15 @@ jobs:
             --coverage /tmp/checkpoint_coverage.json \
             --output /tmp/checkpoint_scenario_browser.json
           test -s /tmp/checkpoint_scenario_browser.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          Path("/tmp/checkpoint_ground_component_report.json").write_text(
+              json.dumps({"status": "full_retrain_explicitly_requested",
+                          "ml_retraining_performed": True,
+                          "note": "This path is disabled by default and was explicitly selected."}, indent=2),
+              encoding="utf-8")
+          PY
 
       - name: Reuse the frozen ML model without retraining
         if: ${{ !inputs.full_retrain }}
