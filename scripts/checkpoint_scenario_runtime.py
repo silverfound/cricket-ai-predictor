@@ -665,7 +665,7 @@ def _historical_records_for_match(artifact, fmt, gender, competition, venue, tea
         parts = key.split("|")
         if len(parts) >= 10 and parts[4] in teams and parts[5] in teams:
             checkpoint_rows.append({"batting_team": parts[4], "bowling_team": parts[5], **row})
-    checkpoint_rows.sort(key=lambda row: (row["innings"], row["checkpoint"], row["batting_team"], row["wickets"], row["runs_from"]))
+    checkpoint_rows.sort(key=lambda row: (-row["matches"], row["innings"], row["checkpoint"], row["batting_team"], row["wickets"], row["runs_from"]))
     player_rows = []
     for source_row in profiles.get("player_patterns", []):
         if (source_row.get("format") != fmt or source_row.get("gender") != gender
@@ -699,7 +699,7 @@ def _historical_records_for_match(artifact, fmt, gender, competition, venue, tea
         "competition_venue_matchup_score_bands": competition_matchup_rows,
         "head_to_head": h2h_rows,
         "competition_head_to_head": competition_h2h_rows,
-        "checkpoint_states": checkpoint_rows[:120],
+        "checkpoint_states": checkpoint_rows[:160],
         "player_patterns": player_rows[:40],
         "minimum_matches": int(profiles.get("minimum_matches", 2)),
         "warning": profiles.get("warning", "Historical descriptive records only."),
