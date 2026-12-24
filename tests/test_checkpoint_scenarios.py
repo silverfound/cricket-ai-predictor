@@ -263,5 +263,41 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(source, "team_matchup_across_venues")
         self.assertEqual(profile["sample_matches"], 12)
 
+
+    def test_dynamic_projection_training_uses_current_runs_wickets_and_future_checkpoint(self):
+        from scripts.export_checkpoint_browser_model import _projection_transition_rows, _projection_row_dict
+        base = {
+            "format": "T20I", "gender": "male", "competition": "International T20",
+            "venue": "Ground A", "batting_team": "Team A", "bowling_team": "Team B",
+            "season": "2025", "toss_decision": "bat", "innings": 1, "target": 0,
+            "match_id": "match-70-1", "date": pd.Timestamp("2025-01-01"),
+            "toss_winner_batting": 1, "overs_remaining": 14,
+            "runs_required": 0, "required_rate": 0, "batting_elo": 1500,
+            "bowling_elo": 1500,
+        }
+        rows = [
+            {**base, "checkpoint": 6, "runs": 70, "wickets": 1, "run_rate": 70 / 6},
+            {**base, "checkpoint": 10, "runs": 108, "wickets": 2, "run_rate": 10.8},
+            {**base, "match_id": "match-70-5", "checkpoint": 6, "runs": 70, "wickets": 5, "run_rate": 70 / 6},
+            {**base, "match_id": "match-70-5", "checkpoint": 10, "runs": 82, "wickets": 7, "run_rate": 8.2},
+        ]
+        transitions = _projection_transition_rows(pd.DataFrame(rows))
+        one_wicket = transitions[(transitions.match_id == "match-70-1") &
+                                 (transitions.checkpoint == 6) &
+                                 (transitions.target_checkpoint == 10)].iloc[0]
+        five_wickets = transitions[(transitions.match_id == "match-70-5") &
+                                   (transitions.checkpoint == 6) &
+                                   (transitions.target_checkpoint == 10)].iloc[0]
+        self.assertEqual(one_wicket["runs"], 70)
+        self.assertEqual(one_wicket["wickets"], 1)
+        self.assertEqual(one_wicket["remaining_runs"], 38)
+        self.assertEqual(five_wickets["wickets"], 5)
+        self.assertEqual(five_wickets["remaining_runs"], 12)
+        features = _projection_row_dict(one_wicket)
+        self.assertEqual(features["num|runs"], 70.0)
+        self.assertEqual(features["num|wickets"], 1.0)
+        self.assertEqual(features["num|target_checkpoint"], 10.0)
+
+
 if __name__ == "__main__":
     unittest.main()
