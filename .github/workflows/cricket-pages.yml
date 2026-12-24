@@ -23,13 +23,14 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Validate source syntax, tests, and immutable model artifacts
         run: |
-          python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/enrich_match_context.py scripts/checkpoint_scenario_runtime.py scripts/train_checkpoint_scenarios.py scripts/cricsheet_features.py scripts/download_cricsheet_training_data.py scripts/train_advanced_model.py
+          python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/enrich_match_context.py scripts/checkpoint_scenario_runtime.py scripts/cricket_identity.py scripts/train_checkpoint_scenarios.py scripts/cricsheet_features.py scripts/download_cricsheet_training_data.py scripts/train_advanced_model.py
           python -m unittest discover -s tests -v
           python -m unittest discover -s tests -p 'test_catboost_json_runtime.py' -v
           python scripts/audit_t10_data.py
           python scripts/audit_free_ball_data.py
           node --check script.js
           node tests/test_checkpoint_browser_runtime.js
+          node tests/test_checkpoint_scope.js
           node tests/test_match_status.js
           node tests/test_match_results.js
           test "$(git hash-object cricket_ensemble_modern.joblib)" = "e6d7ba073174ddbafaa504c090702483063649a2"

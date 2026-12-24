@@ -1,0 +1,526 @@
+{
+  "schema_version": 1,
+  "description": "Known franchise/team-to-competition identities. This registry is used only when provider competition labels are missing or generic; update it without retraining the model.",
+  "teams": [
+    {
+      "team": "Chennai Super Kings",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Delhi Capitals",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Gujarat Titans",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Kolkata Knight Riders",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Lucknow Super Giants",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Mumbai Indians",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Punjab Kings",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Rajasthan Royals",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Royal Challengers Bengaluru",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Royal Challengers Bangalore",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Sunrisers Hyderabad",
+      "competition": "Indian Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Islamabad United",
+      "competition": "Pakistan Super League",
+      "gender": "male"
+    },
+    {
+      "team": "Karachi Kings",
+      "competition": "Pakistan Super League",
+      "gender": "male"
+    },
+    {
+      "team": "Lahore Qalandars",
+      "competition": "Pakistan Super League",
+      "gender": "male"
+    },
+    {
+      "team": "Multan Sultans",
+      "competition": "Pakistan Super League",
+      "gender": "male"
+    },
+    {
+      "team": "Peshawar Zalmi",
+      "competition": "Pakistan Super League",
+      "gender": "male"
+    },
+    {
+      "team": "Quetta Gladiators",
+      "competition": "Pakistan Super League",
+      "gender": "male"
+    },
+    {
+      "team": "Hyderabad Kingsmen",
+      "competition": "Pakistan Super League",
+      "gender": "male"
+    },
+    {
+      "team": "Adelaide Strikers",
+      "competition": "Big Bash League",
+      "gender": "male"
+    },
+    {
+      "team": "Brisbane Heat",
+      "competition": "Big Bash League",
+      "gender": "male"
+    },
+    {
+      "team": "Hobart Hurricanes",
+      "competition": "Big Bash League",
+      "gender": "male"
+    },
+    {
+      "team": "Melbourne Renegades",
+      "competition": "Big Bash League",
+      "gender": "male"
+    },
+    {
+      "team": "Melbourne Stars",
+      "competition": "Big Bash League",
+      "gender": "male"
+    },
+    {
+      "team": "Perth Scorchers",
+      "competition": "Big Bash League",
+      "gender": "male"
+    },
+    {
+      "team": "Sydney Sixers",
+      "competition": "Big Bash League",
+      "gender": "male"
+    },
+    {
+      "team": "Sydney Thunder",
+      "competition": "Big Bash League",
+      "gender": "male"
+    },
+    {
+      "team": "Antigua and Barbuda Falcons",
+      "competition": "Caribbean Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Barbados Royals",
+      "competition": "Caribbean Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Guyana Amazon Warriors",
+      "competition": "Caribbean Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Jamaica Tallawahs",
+      "competition": "Caribbean Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "St Kitts and Nevis Patriots",
+      "competition": "Caribbean Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "St Lucia Kings",
+      "competition": "Caribbean Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Trinbago Knight Riders",
+      "competition": "Caribbean Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Chattogram Challengers",
+      "competition": "Bangladesh Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Comilla Victorians",
+      "competition": "Bangladesh Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Dhaka Capitals",
+      "competition": "Bangladesh Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Durbar Rajshahi",
+      "competition": "Bangladesh Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Fortune Barishal",
+      "competition": "Bangladesh Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Khulna Tigers",
+      "competition": "Bangladesh Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Rangpur Riders",
+      "competition": "Bangladesh Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Sylhet Strikers",
+      "competition": "Bangladesh Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Abu Dhabi Knight Riders",
+      "competition": "International League T20",
+      "gender": "male"
+    },
+    {
+      "team": "Desert Vipers",
+      "competition": "International League T20",
+      "gender": "male"
+    },
+    {
+      "team": "Dubai Capitals",
+      "competition": "International League T20",
+      "gender": "male"
+    },
+    {
+      "team": "Gulf Giants",
+      "competition": "International League T20",
+      "gender": "male"
+    },
+    {
+      "team": "MI Emirates",
+      "competition": "International League T20",
+      "gender": "male"
+    },
+    {
+      "team": "Sharjah Warriorz",
+      "competition": "International League T20",
+      "gender": "male"
+    },
+    {
+      "team": "Sharjah Warriors",
+      "competition": "International League T20",
+      "gender": "male"
+    },
+    {
+      "team": "Durban's Super Giants",
+      "competition": "SA20",
+      "gender": "male"
+    },
+    {
+      "team": "Joburg Super Kings",
+      "competition": "SA20",
+      "gender": "male"
+    },
+    {
+      "team": "MI Cape Town",
+      "competition": "SA20",
+      "gender": "male"
+    },
+    {
+      "team": "Paarl Royals",
+      "competition": "SA20",
+      "gender": "male"
+    },
+    {
+      "team": "Pretoria Capitals",
+      "competition": "SA20",
+      "gender": "male"
+    },
+    {
+      "team": "Sunrisers Eastern Cape",
+      "competition": "SA20",
+      "gender": "male"
+    },
+    {
+      "team": "Los Angeles Knight Riders",
+      "competition": "Major League Cricket",
+      "gender": "male"
+    },
+    {
+      "team": "MI New York",
+      "competition": "Major League Cricket",
+      "gender": "male"
+    },
+    {
+      "team": "San Francisco Unicorns",
+      "competition": "Major League Cricket",
+      "gender": "male"
+    },
+    {
+      "team": "Seattle Orcas",
+      "competition": "Major League Cricket",
+      "gender": "male"
+    },
+    {
+      "team": "Texas Super Kings",
+      "competition": "Major League Cricket",
+      "gender": "male"
+    },
+    {
+      "team": "Washington Freedom",
+      "competition": "Major League Cricket",
+      "gender": "male"
+    },
+    {
+      "team": "Colombo Strikers",
+      "competition": "Lanka Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Dambulla Sixers",
+      "competition": "Lanka Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Galle Marvels",
+      "competition": "Lanka Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Jaffna Kings",
+      "competition": "Lanka Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Kandy Falcons",
+      "competition": "Lanka Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Kandy Warriors",
+      "competition": "Lanka Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Biratnagar Kings",
+      "competition": "Nepal Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Chitwan Rhinos",
+      "competition": "Nepal Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Janakpur Bolts",
+      "competition": "Nepal Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Karnali Yaks",
+      "competition": "Nepal Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Kathmandu Gurkhas",
+      "competition": "Nepal Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Lumbini Lions",
+      "competition": "Nepal Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Pokhara Avengers",
+      "competition": "Nepal Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Sudur Paschim Royals",
+      "competition": "Nepal Premier League",
+      "gender": "male"
+    },
+    {
+      "team": "Delhi Capitals",
+      "competition": "Women's Premier League",
+      "gender": "female"
+    },
+    {
+      "team": "Gujarat Giants",
+      "competition": "Women's Premier League",
+      "gender": "female"
+    },
+    {
+      "team": "Mumbai Indians",
+      "competition": "Women's Premier League",
+      "gender": "female"
+    },
+    {
+      "team": "Royal Challengers Bengaluru",
+      "competition": "Women's Premier League",
+      "gender": "female"
+    },
+    {
+      "team": "Royal Challengers Bangalore",
+      "competition": "Women's Premier League",
+      "gender": "female"
+    },
+    {
+      "team": "UP Warriorz",
+      "competition": "Women's Premier League",
+      "gender": "female"
+    },
+    {
+      "team": "Adelaide Strikers",
+      "competition": "Women's Big Bash League",
+      "gender": "female"
+    },
+    {
+      "team": "Brisbane Heat",
+      "competition": "Women's Big Bash League",
+      "gender": "female"
+    },
+    {
+      "team": "Hobart Hurricanes",
+      "competition": "Women's Big Bash League",
+      "gender": "female"
+    },
+    {
+      "team": "Melbourne Renegades",
+      "competition": "Women's Big Bash League",
+      "gender": "female"
+    },
+    {
+      "team": "Melbourne Stars",
+      "competition": "Women's Big Bash League",
+      "gender": "female"
+    },
+    {
+      "team": "Perth Scorchers",
+      "competition": "Women's Big Bash League",
+      "gender": "female"
+    },
+    {
+      "team": "Sydney Sixers",
+      "competition": "Women's Big Bash League",
+      "gender": "female"
+    },
+    {
+      "team": "Sydney Thunder",
+      "competition": "Women's Big Bash League",
+      "gender": "female"
+    },
+    {
+      "team": "Birmingham Phoenix",
+      "competition": "The Hundred",
+      "gender": "male"
+    },
+    {
+      "team": "London Spirit",
+      "competition": "The Hundred",
+      "gender": "male"
+    },
+    {
+      "team": "Manchester Originals",
+      "competition": "The Hundred",
+      "gender": "male"
+    },
+    {
+      "team": "Northern Superchargers",
+      "competition": "The Hundred",
+      "gender": "male"
+    },
+    {
+      "team": "Oval Invincibles",
+      "competition": "The Hundred",
+      "gender": "male"
+    },
+    {
+      "team": "Southern Brave",
+      "competition": "The Hundred",
+      "gender": "male"
+    },
+    {
+      "team": "Trent Rockets",
+      "competition": "The Hundred",
+      "gender": "male"
+    },
+    {
+      "team": "Welsh Fire",
+      "competition": "The Hundred",
+      "gender": "male"
+    },
+    {
+      "team": "Birmingham Phoenix",
+      "competition": "The Hundred",
+      "gender": "female"
+    },
+    {
+      "team": "London Spirit",
+      "competition": "The Hundred",
+      "gender": "female"
+    },
+    {
+      "team": "Manchester Originals",
+      "competition": "The Hundred",
+      "gender": "female"
+    },
+    {
+      "team": "Northern Superchargers",
+      "competition": "The Hundred",
+      "gender": "female"
+    },
+    {
+      "team": "Oval Invincibles",
+      "competition": "The Hundred",
+      "gender": "female"
+    },
+    {
+      "team": "Southern Brave",
+      "competition": "The Hundred",
+      "gender": "female"
+    },
+    {
+      "team": "Trent Rockets",
+      "competition": "The Hundred",
+      "gender": "female"
+    },
+    {
+      "team": "Welsh Fire",
+      "competition": "The Hundred",
+      "gender": "female"
+    }
+  ]
+}

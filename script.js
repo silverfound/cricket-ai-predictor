@@ -2245,51 +2245,118 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
 
 document.addEventListener("DOMContentLoaded", () => { fetchMatches(); });
 
+// Keep frontend fixture-scope detection aligned with scripts/checkpoint_scenario_runtime.py.
+const CHECKPOINT_INTERNATIONAL_TEAM_NAMES = new Set([
+    "afghanistan", "australia", "bangladesh", "canada", "england", "hong kong",
+    "india", "ireland", "italy", "kenya", "malaysia", "namibia", "nepal",
+    "netherlands", "new zealand", "nigeria", "oman", "pakistan",
+    "papua new guinea", "scotland", "singapore", "south africa", "sri lanka",
+    "thailand", "uganda", "united arab emirates", "united states of america",
+    "united states", "west indies", "zimbabwe", "jersey", "germany", "tanzania",
+    "rwanda", "botswana", "malawi", "vanuatu", "fiji", "bermuda",
+    "cayman islands", "guernsey", "isle of man", "kuwait", "qatar", "samoa",
+    "mozambique", "philippines", "brazil"
+]);
+function isCheckpointInternationalTeam(value) {
+    const normalized = normalizeCricketTeamName(canonicalCricketTeamName(value))
+        .split(" ").filter(token => !["women", "woman", "men", "male", "female"].includes(token)).join(" ");
+    return CHECKPOINT_INTERNATIONAL_TEAM_NAMES.has(normalized);
+}
+
 function checkpointManualScope(match, matchType, competitionTitle, payload, team1, team2) {
-    const rawType = String(payload?.format || match?.format_str || matchType || '').toLowerCase();
-    const rawCompetition = String(payload?.competition || competitionTitle || match?.competition?.title || match?.competition_name || '').toLowerCase();
-    const isHundred = rawCompetition.includes('the hundred') || /the hundred|hundred[- ]ball|100[- ]ball/.test(rawType);
-    let fmt = isHundred ? 'THE_HUNDRED' : (/odi|one.?day|50.?over/.test(rawType) ? 'ODI' : (/t20|twenty|20.?over/.test(rawType) ? 'T20' : ''));
+    const venueValue = payload?.venue || match?.venue?.name || match?.venue?.venue ||
+        (typeof match?.venue === 'string' ? match.venue : '') ||
+        match?.ground?.name || match?.ground || match?.ground_name || match?.venue_name ||
+        match?.stadium?.name || match?.stadium || match?.stadium_name || '';
+    const rawType = String(payload?.format || match?.format_str || match?.match_type ||
+        match?.format || match?.match_format || matchType || '').toLowerCase();
+    const rawCompetition = String(payload?.competition || competitionTitle ||
+        match?.competition?.title || match?.competition?.name ||
+        match?.competition_name || match?.league?.name || match?.tournament?.name ||
+        match?.series_name || match?.event?.name || '').toLowerCase();
+    const payloadTeams = Array.isArray(payload?.teams) ? payload.teams : [];
+    const resolvedTeam1 = payloadTeams[0] || team1 || match?.teama?.name || match?.team1?.name || match?.team1 || '';
+    const resolvedTeam2 = payloadTeams[1] || team2 || match?.teamb?.name || match?.team2?.name || match?.team2 || '';
+    const hasTeams = Boolean(String(resolvedTeam1).trim() && String(resolvedTeam2).trim() &&
+        normalizeCricketTeamName(resolvedTeam1) !== normalizeCricketTeamName(resolvedTeam2));
+    const hasGround = Boolean(String(venueValue || '').trim());
+    const isHundred = payload?.format === 'THE_HUNDRED' ||
+        rawCompetition.includes('the hundred') || /the hundred|hundred[- ]ball|100[- ]ball/.test(rawType);
+    let fmt = isHundred ? 'THE_HUNDRED' :
+        (payload?.format || (/odi|one.?day|50.?over/.test(rawType) ? 'ODI' :
+        (/t20|twenty|20.?over/.test(rawType) ? 'T20' : '')));
     const leagues = [
-        ['big bash league', ['big bash league', 'bbl']],
-        ["women's big bash league", ["women's big bash league", 'wbbl']],
+        ['big bash league', ['big bash league', 'big bash', 'bbl']],
+        ["women's big bash league", ["women's big bash league", 'women big bash league', 'wbbl', 'wbb']],
         ['bangladesh premier league', ['bangladesh premier league', 'bpl']],
         ['caribbean premier league', ['caribbean premier league', 'cpl']],
-        ["women's caribbean premier league", ["women's caribbean premier league", 'wcpl']],
+        ["women's caribbean premier league", ["women's caribbean premier league", 'women caribbean premier league', 'wcpl']],
         ['indian premier league', ['indian premier league', 'ipl']],
-        ['international league t20', ['international league t20', 'ilt20']],
+        ['international league t20', ['international league t20', 'ilt20', 'ilt']],
         ['lanka premier league', ['lanka premier league', 'lpl']],
         ['major league cricket', ['major league cricket', 'mlc']],
         ['nepal premier league', ['nepal premier league', 'npl']],
         ['pakistan super league', ['pakistan super league', 'psl']],
-        ['sa20', ['sa20']],
-        ["women's premier league", ["women's premier league", 'wpl']],
+        ['sa20', ['sa20', 'south africa20']],
+        ["women's premier league", ["women's premier league", 'women premier league', 'wpl']],
+        ['t20 blast', ['t20 blast', 'vitality blast']],
         ['t20 blaze', ['t20 blaze', 'blaze']],
-        ['charlotte edwards cup', ['charlotte edwards cup']],
+        ['charlotte edwards cup', ['charlotte edwards cup', 'cec']],
         ['fairbreak invitational tournament', ['fairbreak invitational', 'fairbreak']],
-        ["women's super smash", ["women's super smash", 'super smash women']],
-        ["women's t20 blast", ["women's t20 blast"]],
-        ["women's t20 challenge", ["women's t20 challenge"]],
-        ["women's cricket super league", ["women's cricket super league", 'wsl']],
+        ["women's super smash", ["women's super smash", 'women super smash']],
+        ['super smash', ['super smash']],
+        ["women's t20 blast", ["women's t20 blast", 'women t20 blast']],
+        ["women's t20 challenge", ["women's t20 challenge", 'women t20 challenge', 'wtc']],
+        ["women's cricket super league", ["women's cricket super league", 'wsl']]
     ];
-    const league = leagues.find(([label, aliases]) => aliases.some(alias => rawCompetition.includes(alias)));
-    let competition = isHundred ? 'The Hundred' : '';
+    const compNorm = rawCompetition.replace(/[^a-z0-9]+/g, ' ').trim();
+    const league = leagues.find(([label, aliases]) => aliases.some(alias => {
+        const key = alias.replace(/[^a-z0-9]+/g, ' ').trim();
+        return compNorm === key || (key.length > 4 && compNorm.includes(key)) ||
+            (key.length <= 4 && new RegExp('(^| )' + key.replace(/ /g, '\\s+') + '( |$)').test(compNorm));
+    }));
+    let competition = String(payload?.competition || '');
     if (isHundred) {
         fmt = 'THE_HUNDRED';
+        competition = 'The Hundred';
+    } else if (payload?.competition_type) {
+        // Trust the backend's shared identity resolver for all verified and
+        // cautious fallback categories, including unverified domestic ODI.
+        competition = competition || rawCompetition;
     } else if (league) {
         competition = league[0].replace(/\b\w/g, c => c.toUpperCase());
         if (league[0] === 'sa20') competition = 'SA20';
         if (league[0] === 'international league t20') competition = 'International League T20';
         fmt = 'T20_LEAGUE';
-    } else if (fmt === 'ODI' && /international|world cup|icc|asia cup|championship/.test(rawCompetition)) {
+    } else if (fmt === 'ODI' &&
+        (isCheckpointInternationalTeam(resolvedTeam1) && isCheckpointInternationalTeam(resolvedTeam2) ||
+         /international|world cup|icc|asia cup|championship/.test(rawCompetition))) {
         competition = 'International ODI';
-    } else if (fmt === 'T20' && /international|world cup|icc|asia cup/.test(rawCompetition)) {
+    } else if (fmt === 'T20' &&
+        (isCheckpointInternationalTeam(resolvedTeam1) && isCheckpointInternationalTeam(resolvedTeam2) ||
+         /international|world cup|icc|asia cup/.test(rawCompetition))) {
         competition = 'International T20'; fmt = 'T20I';
     }
-    const womenOnlyCompetition = /t20 blaze|charlotte edwards cup|fairbreak invitational|women's cricket super league/.test(rawCompetition);
-    const gender = womenOnlyCompetition || /women|female|womens/.test(rawCompetition + ' ' + String(match?.gender || payload?.gender || '') + ' ' + String(team1 || '') + ' ' + String(team2 || '')) ? 'female' : 'male';
-    const supported = competition === 'International ODI' || competition === 'International T20' || isHundred || Boolean(league);
-    return { fmt, competition, gender, supported };
+    const gender = String(payload?.gender || '').toLowerCase() ||
+        (/women|female|womens/.test(rawCompetition + ' ' + String(match?.gender || '') + ' ' + String(resolvedTeam1) + ' ' + String(resolvedTeam2)) ? 'female' : 'male');
+    const missing = [];
+    if (!hasTeams) missing.push('team names');
+    if (!fmt) missing.push('match format');
+    if (!hasGround) missing.push('ground/venue');
+    const identityMissing = payload?.status === 'missing_match_identity' ||
+        payload?.status === 'unsupported_match_conditions' ||
+        (Array.isArray(payload?.missing_fields) && payload.missing_fields.length > 0);
+    const supported = !identityMissing && !missing.length &&
+        (Boolean(payload?.competition_type) || competition === 'International ODI' ||
+         competition === 'International T20' || isHundred || Boolean(league) ||
+         fmt === 'T20_LEAGUE' || fmt === 'T20I' || fmt === 'ODI');
+    return {
+        fmt, competition, gender, supported, venue: String(venueValue || '').trim(),
+        teams: [String(resolvedTeam1 || '').trim(), String(resolvedTeam2 || '').trim()],
+        missing: identityMissing && payload?.missing_fields?.length
+            ? payload.missing_fields.map(value => value === 'teams' ? 'team names' : value === 'ground' ? 'ground/venue' : value)
+            : missing
+    };
 }
 function checkpointManualStorageKey(matchId) { return 'checkpoint_manual_score_v1:' + String(matchId || 'unknown'); }
 async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWinner, tossDecision, panelId) {
@@ -2311,7 +2378,7 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
         const bundle = await window.__checkpointBrowserModelPromise;
         if (!bundle.innings_score_projection) throw new Error('Both-innings score projection model is not published yet');
         const checkpoints = context.fmt === 'ODI' ? [10,20,30,40,50] : (context.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
-        const venue = String(context.match?.venue?.name || context.match?.venue || '').split(',')[0].trim();
+        const venue = String(context.venue || context.match?.venue?.name || context.match?.venue || context.match?.ground?.name || context.match?.ground_name || '').trim();
         const season = String(context.match?.season || (context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear()));
         const canonical = value => typeof canonicalCricketTeamName === 'function' ? (canonicalCricketTeamName(value) || value) : value;
         const first = canonical(firstBattingTeam);
@@ -2349,13 +2416,16 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     if (!root) return;
     const payload = match?.checkpoint_ai_prediction || {};
     const scope = checkpointManualScope(match, matchType, competitionTitle, payload, team1, team2);
-    const context = { match, team1, team2, matchType, competitionTitle, matchId, fmt: scope.fmt, competition: scope.competition, gender: scope.gender };
+    const context = { match, team1, team2, matchType, competitionTitle, matchId, fmt: scope.fmt, competition: scope.competition, gender: scope.gender, venue: scope.venue };
     window.__checkpointManualContext = context;
     const id = String(matchId || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_');
     const panelId = 'manual-checkpoint-' + id;
     document.getElementById(panelId)?.remove();
     if (!scope.supported || !scope.fmt) {
-        root.insertAdjacentHTML('beforeend', '<div id="' + panelId + '" style="margin-top:12px;padding:9px;border:1px solid #475569;border-radius:7px;color:#fbbf24;">Manual AI model: is format/competition ke liye verified training coverage available nahi.</div>');
+        const reason = scope.missing?.length
+            ? 'Match identity incomplete: ' + scope.missing.join(', ') + '. API ke available alternate fields resolve nahi hue; ground/team/format guess nahi kiya gaya.'
+            : String(payload?.message || 'Is competition/format ke liye verified model route available nahi.');
+        root.insertAdjacentHTML('beforeend', '<div id="' + panelId + '" style="margin-top:12px;padding:9px;border:1px solid #475569;border-radius:7px;color:#fbbf24;">Manual AI model: ' + escapeScenarioText(reason) + '</div>');
         return;
     }
     const checkpoints = scope.fmt === 'ODI' ? [10,20,30,40,50] : (scope.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);

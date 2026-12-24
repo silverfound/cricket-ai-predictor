@@ -31,6 +31,56 @@ class CheckpointRuntimeTests(unittest.TestCase):
             },
         }
 
+    def test_build_payload_requires_all_three_identity_fields(self):
+        base = {
+            "format_str": "T20",
+            "teama": {"name": "India"}, "teamb": {"name": "Sri Lanka"},
+            "competition": {"title": "Sri Lanka in India"},
+            "venue": {"name": "Barabati Stadium"},
+        }
+        missing_ground = dict(base)
+        missing_ground.pop("venue")
+        result = build_match_scenario_payload(missing_ground, self.artifact())
+        self.assertEqual(result["status"], "missing_match_identity")
+        self.assertIn("ground", result["missing_fields"])
+
+        missing_team = dict(base)
+        missing_team.pop("teama")
+        result = build_match_scenario_payload(missing_team, self.artifact())
+        self.assertEqual(result["status"], "missing_match_identity")
+        self.assertIn("teams", result["missing_fields"])
+
+        missing_format = dict(base)
+        missing_format.pop("format_str")
+        result = build_match_scenario_payload(missing_format, self.artifact())
+        self.assertEqual(result["status"], "missing_match_identity")
+        self.assertIn("format", result["missing_fields"])
+
+    def test_waiting_toss_payload_carries_canonical_match_identity(self):
+        result = build_match_scenario_payload({
+            "format_str": "T20",
+            "teama": {"name": "India"}, "teamb": {"name": "Sri Lanka"},
+            "competition": {"title": "Sri Lanka in India"},
+            "venue": {"name": "Barabati Stadium"},
+        }, self.artifact())
+        self.assertEqual(result["status"], "waiting_for_toss")
+        self.assertEqual(result["format"], "T20I")
+        self.assertEqual(result["competition"], "International T20")
+        self.assertEqual(result["venue"], "Barabati Stadium")
+        self.assertEqual(result["teams"], ["India", "Sri Lanka"])
+
+    def test_unknown_ground_is_passed_through_to_model_identity(self):
+        result = build_match_scenario_payload({
+            "format_str": "T20",
+            "teama": {"name": "Mumbai Indians"}, "teamb": {"name": "Chennai Super Kings"},
+            "competition": {"title": "Season 2026"},
+            "venue": {"name": "New City Cricket Ground"},
+        }, self.artifact())
+        self.assertEqual(result["status"], "waiting_for_toss")
+        self.assertEqual(result["competition"], "Indian Premier League")
+        self.assertEqual(result["venue"], "New City Cricket Ground")
+        self.assertEqual(result["venue_status"], "unregistered_preserved")
+
     def test_historical_record_profiles_are_separate_and_sample_counted(self):
         rows = []
         for match_id, score, won in (("m1", 180, 1), ("m2", 185, 0), ("m3", 188, 1)):
@@ -279,8 +329,9 @@ class CheckpointRuntimeTests(unittest.TestCase):
             "competition": {"title": "Oman D20 League"},
             "teama": {"name": "Team A"}, "teamb": {"name": "Team B"},
         })
-        self.assertIsNone(fmt)
+        self.assertEqual(fmt, "T20_LEAGUE")
         self.assertEqual(competition, "Oman D20 League")
+        self.assertEqual(gender, "male")
 
 
 if __name__ == "__main__":
