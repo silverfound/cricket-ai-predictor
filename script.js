@@ -1848,10 +1848,41 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
         return;
     }
     if (payload.status === "waiting_for_toss") {
-        root.innerHTML = title + '<p style="margin:6px 0 0;color:#94a3b8;">' + escapeScenarioText(payload.message || "Toss confirm hone ka intezar hai.") + '</p>';
+        root.innerHTML = title + renderHistoricalRecords(payload.historical_records) + '<p style="margin:6px 0 0;color:#94a3b8;">' + escapeScenarioText(payload.message || "Toss confirm hone ka intezar hai.") + '</p>';
         return;
     }
 
+    const renderHistoricalRecords = records => {
+        if (!records || records.status !== "available") return "";
+        const renderBands = (rows, heading) => {
+            if (!Array.isArray(rows) || !rows.length) return "";
+            return '<div style="margin-top:7px;"><b style="color:#fbbf24;">' + heading + '</b>' +
+                rows.slice(0, 7).map(row => '<div style="display:flex;justify-content:space-between;gap:7px;border-top:1px solid #334155;padding:5px 2px;font-size:10px;">' +
+                '<span>' + escapeScenarioText(row.score_from) + '–' + escapeScenarioText(row.score_to) + ' (' + escapeScenarioText(row.matches) + ' matches)</span>' +
+                '<span>Defend ' + escapeScenarioText(row.defend_rate) + '% | Chase ' + escapeScenarioText(row.chase_rate) + '%</span></div>').join("") + '</div>';
+        };
+        const h2h = (records.head_to_head || []).map(row =>
+            '<div style="border-top:1px solid #334155;padding:5px 2px;font-size:10px;"><b>' +
+            escapeScenarioText(row.team) + '</b> vs ' + escapeScenarioText(row.opponent) + ': ' +
+            escapeScenarioText(row.wins) + '/' + escapeScenarioText(row.matches) + ' wins (' +
+            escapeScenarioText(row.win_rate) + '%)</div>').join("");
+        const checkpoints = (records.checkpoint_states || []).slice(0, 10).map(row =>
+            '<div style="border-top:1px solid #334155;padding:5px 2px;font-size:10px;">' +
+            escapeScenarioText(row.batting_team) + ' — ' +
+            (records.format === "THE_HUNDRED" ? escapeScenarioText(row.checkpoint * 5) + ' balls' : escapeScenarioText(row.checkpoint) + ' overs') +
+            ': ' + escapeScenarioText(row.runs_from) + '–' + escapeScenarioText(row.runs_to) + '/' +
+            escapeScenarioText(row.wickets) + ' wkts — ' + escapeScenarioText(row.win_rate) + '% wins (' +
+            escapeScenarioText(row.matches) + ' matches)</div>').join("");
+        return '<details open style="margin-top:12px;border:1px solid #854d0e;border-radius:8px;padding:9px;background:#17130b;">' +
+            '<summary style="cursor:pointer;color:#fbbf24;font-weight:bold;">Historical Record Card — separate from AI</summary>' +
+            '<p style="font-size:10px;color:#cbd5e1;margin:5px 0;">Past results only; never mixed into AI win probability.</p>' +
+            renderBands(records.venue_score_bands, 'Ground first-innings scores') +
+            renderBands(records.venue_team_score_bands, 'Teams at this ground') +
+            renderBands(records.venue_matchup_score_bands, 'This matchup at this ground') +
+            (h2h ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Head-to-head — all grounds</b>' + h2h + '</div>' : '') +
+            (checkpoints ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Historical checkpoint situations</b>' + checkpoints + '</div>' : '') +
+            '<p style="font-size:9px;color:#94a3b8;margin-top:7px;">Sample counts are shown; small samples are not guarantees.</p></details>';
+    };
     const renderScenarioGroup = (scenarios, heading, openFirst) => {
         if (!Array.isArray(scenarios) || !scenarios.length) return "";
         const checkpoints = [...new Set(scenarios.map(item => Number(item.checkpoint)))].sort((a, b) => a - b);
@@ -1885,6 +1916,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
         (payload.toss?.winner ? '<p style="margin:4px 0;color:#cbd5e1;font-size:10px;">Confirmed toss: ' +
         escapeScenarioText(payload.toss.winner) + ' elected to ' + escapeScenarioText(payload.toss.decision === "bat" ? "bat" : "field") + '.</p>' : '');
     html += '<p style="margin:7px 0;color:#94a3b8;">Live score is not read by this model. Enter a completed-over score below for a manual prediction.</p>';
+    html += renderHistoricalRecords(payload.historical_records);
     html += renderScenarioGroup(payload.first_innings_scenarios, "First-innings precomputed scenarios", true);
     html += renderScenarioGroup(payload.chase_scenarios, "Target-based chase scenarios" + (payload.target ? " (Target " + payload.target + ")" : ""), false);
     if (!payload.first_innings_scenarios?.length && !payload.chase_scenarios?.length) {
