@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "description": "Provider competition aliases mapped to stable canonical identities. Adding an alias does not require model retraining.",
+  "competitions": {
+    "Indian Premier League": {
+      "aliases": [
+        "IPL",
+        "Indian Premier League"
+      ],
+      "category": "franchise_league"
+    },
+    "Pakistan Super League": {
+      "aliases": [
+        "PSL",
+        "Pakistan Super League"
+      ],
+      "category": "franchise_league"
+    },
+    "Big Bash League": {
+      "aliases": [
+        "BBL",
+        "Big Bash",
+        "Big Bash League"
+      ],
+      "category": "franchise_league"
+    },
+    "Women's Big Bash League": {
+      "aliases": [
+        "WBBL",
+        "WBB",
+        "Women's Big Bash League",
+        "Women Big Bash League"
+      ],
+      "category": "franchise_league",
+      "gender": "female"
+    },
+    "Caribbean Premier League": {
+      "aliases": [
+        "CPL",
+        "Caribbean Premier League"
+      ],
+      "category": "franchise_league"
+    },
+    "Women's Caribbean Premier League": {
+      "aliases": [
+        "WCPL",
+        "Women's Caribbean Premier League",
+        "Women Caribbean Premier League"
+      ],
+      "category": "franchise_league",
+      "gender": "female"
+    },
+    "Bangladesh Premier League": {
+      "aliases": [
+        "BPL",
+        "Bangladesh Premier League"
+      ],
+      "category": "franchise_league"
+    },
+    "Lanka Premier League": {
+      "aliases": [
+        "LPL",
+        "Lanka Premier League"
+      ],
+      "category": "franchise_league"
+    },
+    "International League T20": {
+      "aliases": [
+        "ILT20",
+        "ILT",
+        "International League T20"
+      ],
+      "category": "franchise_league"
+    },
+    "Major League Cricket": {
+      "aliases": [
+        "MLC",
+        "Major League Cricket"
+      ],
+      "category": "franchise_league"
+    },
+    "Nepal Premier League": {
+      "aliases": [
+        "NPL",
+        "Nepal Premier League"
+      ],
+      "category": "franchise_league"
+    },
+    "SA20": {
+      "aliases": [
+        "SA20",
+        "South Africa20"
+      ],
+      "category": "franchise_league"
+    },
+    "Women's Premier League": {
+      "aliases": [
+        "WPL",
+        "Women's Premier League",
+        "Women Premier League"
+      ],
+      "category": "franchise_league",
+      "gender": "female"
+    },
+    "The Hundred": {
+      "aliases": [
+        "The Hundred",
+        "Hundred",
+        "100-ball"
+      ],
+      "category": "franchise_league",
+      "format": "THE_HUNDRED"
+    },
+    "T20 Blast": {
+      "aliases": [
+        "T20 Blast",
+        "Vitality Blast",
+        "Blast"
+      ],
+      "category": "domestic_league"
+    },
+    "Women's T20 Blast": {
+      "aliases": [
+        "Women's T20 Blast",
+        "Women T20 Blast"
+      ],
+      "category": "domestic_league",
+      "gender": "female"
+    },
+    "T20 Blaze": {
+      "aliases": [
+        "T20 Blaze",
+        "Blaze"
+      ],
+      "category": "domestic_league",
+      "gender": "female"
+    },
+    "Charlotte Edwards Cup": {
+      "aliases": [
+        "Charlotte Edwards Cup",
+        "CEC"
+      ],
+      "category": "domestic_league",
+      "gender": "female"
+    },
+    "FairBreak Invitational Tournament": {
+      "aliases": [
+        "FairBreak",
+        "FairBreak Invitational",
+        "FairBreak Invitational Tournament"
+      ],
+      "category": "league",
+      "gender": "female"
+    },
+    "Women's Super Smash": {
+      "aliases": [
+        "Women's Super Smash",
+        "Women Super Smash",
+        "WSS"
+      ],
+      "category": "domestic_league",
+      "gender": "female"
+    },
+    "Women's T20 Challenge": {
+      "aliases": [
+        "Women's T20 Challenge",
+        "Women T20 Challenge",
+        "WTC"
+      ],
+      "category": "domestic_league",
+      "gender": "female"
+    },
+    "Women's Cricket Super League": {
+      "aliases": [
+        "WSL",
+        "Women's Cricket Super League",
+        "Women Cricket Super League"
+      ],
+      "category": "domestic_league",
+      "gender": "female"
+    },
+    "Abu Dhabi T10": {
+      "aliases": [
+        "Abu Dhabi T10",
+        "T10 League"
+      ],
+      "category": "league",
+      "format": "T10"
+    }
+  }
+}
