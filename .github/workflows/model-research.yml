@@ -1,19 +1,6 @@
 name: Checkpoint scenario model training
 
 on:
-  push:
-    branches:
-      - fix/ground-holdout-score-evaluation
-    paths:
-      - "data/model_scope.json"
-      - "scripts/download_cricsheet_training_data.py"
-      - "scripts/checkpoint_scenario_data.py"
-      - "scripts/update_checkpoint_ground_component.py"
-      - "scripts/train_checkpoint_scenarios.py"
-      - "scripts/export_checkpoint_browser_model.py"
-      - "scripts/catboost_json_runtime.js"
-      - "script.js"
-      - "tests/test_checkpoint_ground_component.py"
   workflow_dispatch:
     inputs:
       full_retrain:
@@ -145,11 +132,7 @@ jobs:
           TAG="cricsheet-training-data-v1"
           ARCHIVE="/tmp/cricsheet-cache/all_json.zip"
           if [ ! -s "$ARCHIVE" ]; then
-            python - <<'PY'
-            from scripts.download_cricsheet_training_data import fetch_archive, load_scope
-            archive = fetch_archive(load_scope().get("master_archive", "all_json.zip"))
-            archive.close()
-            PY
+            python -c 'from scripts.download_cricsheet_training_data import fetch_archive, load_scope; archive = fetch_archive(load_scope().get("master_archive", "all_json.zip")); archive.close()'
           fi
           test -s "$ARCHIVE"
           sha256sum "$ARCHIVE" | awk '{print $1 "  all_json.zip"}' > /tmp/cricsheet-cache/all_json.zip.sha256
