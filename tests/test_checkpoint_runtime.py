@@ -4,7 +4,7 @@ import pandas as pd
 from scripts.export_checkpoint_browser_model import _build_historical_record_profiles
 from scripts.checkpoint_scenario_runtime import (
     CATEGORICAL, DYNAMIC_NUMERIC, PROFILE_NUMERIC,
-    _fixture_scope, _scorecard_records, _unsupported_match_reason,
+    _fixture_scope, _historical_records_for_match, _scorecard_records, _unsupported_match_reason,
     build_match_scenario_payload, predict_checkpoint_state,
 )
 
@@ -35,7 +35,7 @@ class CheckpointRuntimeTests(unittest.TestCase):
             for innings in (1, 2):
                 rows.append({
                     "date": "2025-01-01", "match_id": match_id, "innings": innings,
-                    "checkpoint": 6, "format": "T20I", "gender": "male",
+                    "checkpoint": 6, "format": "T20I", "gender": "male", "competition": "International T20",
                     "venue": "Sharjah", "batting_team": "Pakistan" if innings == 1 else "India",
                     "bowling_team": "India" if innings == 1 else "Pakistan",
                     "final_innings_runs": score if innings == 1 else 150,
@@ -52,6 +52,15 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(checkpoint["checkpoint"], 6)
         self.assertEqual(checkpoint["innings"], 1)
         self.assertEqual(checkpoint["wickets"], 0)
+        artifact = self.artifact()
+        artifact["inference_profiles"]["historical_records"] = profiles
+        card = _historical_records_for_match(
+            artifact, "T20I", "male", "International T20", "Sharjah",
+            ["Pakistan", "India"],
+        )
+        self.assertEqual(card["status"], "available")
+        self.assertEqual(card["competition_venue_score_bands"][0]["matches"], 3)
+        self.assertEqual(len(card["head_to_head"]), 2)
 
     def test_only_fixed_checkpoint_overs_are_accepted(self):
         artifact = self.artifact()
