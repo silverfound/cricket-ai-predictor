@@ -103,12 +103,14 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(competition, "The Hundred")
         self.assertEqual(gender, "female")
         artifact = self.artifact()
-        prediction = predict_checkpoint_state(
-            artifact, fmt=fmt, gender=gender, competition=competition, venue="Lord's",
+        common = dict(
+            fmt=fmt, gender=gender, competition=competition, venue="Lord's",
             batting_team="London Spirit", bowling_team="Oval Invincibles", season=2026,
             toss_decision="bat", toss_winner="London Spirit", innings=1,
-            checkpoint=6, runs=42, wickets=1,
+            runs=42, wickets=1,
         )
+        self.assertIsNone(predict_checkpoint_state(artifact, checkpoint=5, **common))
+        prediction = predict_checkpoint_state(artifact, checkpoint=6, **common)
         self.assertEqual(prediction["checkpoint"], 6)
         self.assertEqual(prediction["overs_remaining"], 14.0)
 
