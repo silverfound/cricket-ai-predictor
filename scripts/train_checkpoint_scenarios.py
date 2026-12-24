@@ -954,7 +954,7 @@ def train_and_evaluate(states, model_path, report_path):
     }
     joblib.dump(artifacts, model_path)
     report = {
-        "scope": "International ODI, International T20, and Cricsheet-covered existing T20 leagues only",
+        "scope": "International ODI, International T20, Cricsheet-covered T20 leagues, and The Hundred as a separate 100-ball format",
         "chronological_split": {
             "train_before": "2024-01-01", "calibration": "2024 calendar year",
             "test_from": "2025-01-01", **counts,
@@ -982,7 +982,7 @@ def train_and_evaluate(states, model_path, report_path):
         "calibration_available": calibrator is not None,
         "production_ready": False,
         "limitations": [
-            "No production integration; offline research artifact only.",
+            "Experimental browser model and UI integration exist on this candidate branch; the original production model artifacts remain frozen and untouched. No faithful historical replay of the original production model is available.",
             "Team/opponent/venue categories require sample-count backoff at inference.",
             "This first pass predicts batting-side match win, next-checkpoint progression, and remaining innings runs/wickets; it does not yet provide calibrated quantile distributions.",
             "Rain/DLS, abandoned, super-over and incomplete matches require explicit abstention policy before any live use.",
