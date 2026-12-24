@@ -435,6 +435,9 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
     research = joblib.load(research_artifact_path)
     if research.get("model_type") != "checkpoint_scenario_research_only":
         raise RuntimeError("Unexpected research artifact type; refusing to export candidate")
+    historical_profiles = research.get("inference_profiles")
+    if not isinstance(historical_profiles, dict) or not isinstance(historical_profiles.get("venue_batting_bowling_scenarios"), dict):
+        raise RuntimeError("Research artifact is missing chronological venue/team/opponent scenario profiles; refusing a ground-blind export")
     inference_profiles = dict(historical_profiles)
     inference_profiles["historical_records"] = _build_historical_record_profiles(
         frame.loc[frame["date"] < pd.Timestamp("2025-01-01")]
