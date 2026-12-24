@@ -666,6 +666,17 @@ def _historical_records_for_match(artifact, fmt, gender, competition, venue, tea
         if len(parts) >= 10 and parts[4] in teams and parts[5] in teams:
             checkpoint_rows.append({"batting_team": parts[4], "bowling_team": parts[5], **row})
     checkpoint_rows.sort(key=lambda row: (row["innings"], row["checkpoint"], row["batting_team"], row["wickets"], row["runs_from"]))
+    player_rows = [
+        row for row in profiles.get("player_patterns", [])
+        if row.get("format") == fmt and row.get("gender") == gender
+        and row.get("competition") == competition and row.get("venue") == venue
+        and row.get("team") in teams and row.get("opponent") in teams
+    ]
+    player_rows.sort(key=lambda row: (
+        -int(row.get("centuries", 0)), -int(row.get("five_wicket_hauls", 0)),
+        -int(row.get("three_wicket_hauls", 0)), -int(row.get("milestone_50", 0)),
+        str(row.get("player", "")),
+    ))
     return {
         "status": "available", "venue": venue, "format": fmt, "gender": gender,
         "venue_score_bands": profiles.get("venue_score_bands", {}).get(venue_key, []),
@@ -677,6 +688,7 @@ def _historical_records_for_match(artifact, fmt, gender, competition, venue, tea
         "head_to_head": h2h_rows,
         "competition_head_to_head": competition_h2h_rows,
         "checkpoint_states": checkpoint_rows[:120],
+        "player_patterns": player_rows[:40],
         "minimum_matches": int(profiles.get("minimum_matches", 2)),
         "warning": profiles.get("warning", "Historical descriptive records only."),
     }
