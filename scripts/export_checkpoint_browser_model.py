@@ -20,11 +20,11 @@ from sklearn.linear_model import LogisticRegression
 from scipy.sparse import csr_matrix
 
 try:
-    from scripts.train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics
+    from scripts.train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics, _build_inference_profiles
 except ModuleNotFoundError as exc:
     if exc.name != "scripts":
         raise
-    from train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics
+    from train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics, _build_inference_profiles
 
 
 def _row_dict(row):
@@ -358,6 +358,14 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
     projection_mae = float(np.mean(projection_errors))
     projection_rmse = float(np.sqrt(np.mean((projection_y_test - projection_predictions) ** 2)))
     projection_test_frame = frame.loc[projection_test].reset_index(drop=True)
+    # Strictly pre-test history: 2025+ outcomes are never used as scenario inputs.
+    historical_profiles = _build_inference_profiles(frame.loc[frame["date"] < pd.Timestamp("2025-01-01")])
+    scenario_forecast_validation = _evaluate_scenario_forecasts(
+        projection_test_frame, projection_predictions, historical_profiles
+    )
+    venue_ablation_validation = _venue_ablation(
+        px_test, projection_names, projection_model, projection_y_test
+    )
     projection_by_innings = {}
     for innings_number in (1, 2):
         mask = pd.to_numeric(projection_test_frame["innings"], errors="coerce").eq(innings_number).to_numpy()
@@ -402,8 +410,10 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
         "intercept": float(calibrator.intercept_[0]),
     }
     research = joblib.load(research_artifact_path)
-    inference_profiles = dict(research["inference_profiles"])
-    inference_profiles["historical_records"] = _build_historical_record_profiles(frame)
+    inference_profiles = dict(historical_profiles)
+    inference_profiles["historical_records"] = _build_historical_record_profiles(
+        frame.loc[frame["date"] < pd.Timestamp("2025-01-01")]
+    )
     if coverage_path:
         coverage = json.loads(Path(coverage_path).read_text(encoding="utf-8"))
         inference_profiles["historical_records"]["player_patterns"] = coverage.get("player_patterns", [])
@@ -422,7 +432,9 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
                            "test_mae_runs": projection_mae,
                            "test_rmse_runs": projection_rmse,
                            "test_metrics_by_innings": projection_by_innings,
-                           "historical_venue_batting_bowling_scenarios": int(len(research.get("inference_profiles", {}).get("venue_batting_bowling_scenarios", {}))),
+                           "scenario_forecast_validation": scenario_forecast_validation,
+                           "venue_feature_ablation": venue_ablation_validation,
+                           "historical_venue_batting_bowling_scenarios": int(len(historical_profiles.get("venue_batting_bowling_scenarios", {}))),
                            "json_parity_max_abs_error": projection_parity_error,
                            "test_states": int(len(projection_y_test))},
             "target_definition": "Cumulative innings runs at the selected checkpoint, predicted before the innings starts using fixture, toss, Elo and historical context only; innings two also uses the known chase target."
