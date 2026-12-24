@@ -220,6 +220,7 @@ NUMERIC = [
     "venue_first_innings_runs_avg_10",
     "venue_bat_first_win_rate_10",
     "matchup_win_rate_10",
+]
 TARGETS = ["batting_team_won", "future_runs", "future_wickets", "runs_to_next_checkpoint", "wickets_to_next_checkpoint"]
 
 
@@ -484,6 +485,7 @@ def _build_inference_profiles(frame):
     "venue_first_innings_runs_avg_10",
     "venue_bat_first_win_rate_10",
     "matchup_win_rate_10",
+]
     def make_map(group_columns, selected_fields, mode="latest"):
         result = {}
         for key, group in frame.groupby(group_columns, dropna=False, sort=False):
@@ -687,6 +689,7 @@ def _build_inference_profiles(frame):
     "bowling_recent_death_run_rate_10",
     "venue_first_innings_runs_avg_10",
     "venue_bat_first_win_rate_10",
+]
     scenario_bands = {}
     band_frame = frame.copy()
     band_frame["runs"] = pd.to_numeric(band_frame["runs"], errors="coerce")
