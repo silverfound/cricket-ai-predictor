@@ -79,10 +79,11 @@
       ['cross_competition:' + key([fmt, gender, venue, batting, bowling, innings, checkpoint]), 'venue_batting_bowling_across_competitions'],
       ['venue_batting_team:' + key([fmt, gender, venue, batting, innings, checkpoint]), 'venue_and_batting_team'],
       ['venue_bowling_team:' + key([fmt, gender, venue, bowling, innings, checkpoint]), 'venue_and_bowling_team'],
+      // Preserve the known ground context before falling back to cross-venue team history.
+      ['venue:' + key([fmt, gender, venue, innings, checkpoint]), 'venue_across_teams'],
       ['team_matchup:' + key([fmt, gender, batting, bowling, innings, checkpoint]), 'team_matchup_across_venues'],
       ['batting_team:' + key([fmt, gender, batting, innings, checkpoint]), 'batting_team_across_venues'],
       ['bowling_team:' + key([fmt, gender, bowling, innings, checkpoint]), 'bowling_team_across_venues'],
-      ['venue:' + key([fmt, gender, venue, innings, checkpoint]), 'venue_across_teams'],
       ['competition:' + key([fmt, gender, competition, innings, checkpoint]), 'competition_baseline'],
       ['format:' + key([fmt, gender, innings, checkpoint]), 'format_baseline']
     ];
