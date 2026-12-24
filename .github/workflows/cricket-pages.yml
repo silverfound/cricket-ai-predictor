@@ -5,9 +5,6 @@ on:
     branches: [main]
   push:
     branches: [main, migration/github-actions-only]
-  workflow_run:
-    workflows: ["Checkpoint scenario model training"]
-    types: [completed]
 permissions:
   contents: read
   actions: read
@@ -42,7 +39,7 @@ jobs:
           test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
   build-and-upload:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     needs: validate
     runs-on: ubuntu-latest
     steps:
@@ -67,38 +64,22 @@ jobs:
           key: match-context-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             match-context-
-      - name: Download latest separately trained checkpoint model
+      - name: Download the installed checkpoint model (no retraining)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
-            RUN_ID="${{ github.event.workflow_run.id }}"
-          else
-            RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "main")) | first.id')"
-            if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-              RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=schedule&status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id')"
-            fi
-            if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-              RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "feature/checkpoint-scenario-engine")) | first.id')"
-            fi
-          fi
-          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-            echo "No successful independent checkpoint-model training artifact is available; refusing to publish an incomplete snapshot."
-            exit 1
-          fi
           mkdir -p /tmp/checkpoint-runtime
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
+          gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+            --pattern "checkpoint_scenario_candidate.joblib" --dir /tmp/checkpoint-runtime --clobber
+          gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+            --pattern "checkpoint_scenario_report.json" --dir /tmp/checkpoint-runtime --clobber
+          gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+            --pattern "checkpoint_scenario_browser.json.gz" --dir /tmp/checkpoint-runtime --clobber
+          gzip -dc /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz \\
+            > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
           test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
           test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
-          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
-            test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
-          fi
-          if [ -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json ]; then
-            echo "BROWSER_MODEL_AVAILABLE=true" >> "$GITHUB_ENV"
-          else
-            echo "BROWSER_MODEL_AVAILABLE=false" >> "$GITHUB_ENV"
-            echo "Browser-safe checkpoint model not yet present in this historical artifact; keeping the current app unchanged."
-          fi
+          test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
 
       - name: Fetch all allowed provider pages and compute prediction snapshots
         env:
