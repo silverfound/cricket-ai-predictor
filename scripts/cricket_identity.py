@@ -40,13 +40,12 @@ LEAGUE_ALIASES = {
     "Women's Premier League": ("wpl", "women premier league", "women's premier league"),
     "The Hundred": ("the hundred", "hundred", "100-ball"),
     "T20 Blast": ("t20 blast", "vitality blast", "blast"),
-    "T20 Blast Women": ("women t20 blast", "women's t20 blast"),
+    "Women's T20 Blast": ("women t20 blast", "women's t20 blast"),
     "Women's Caribbean Premier League": ("wcpl", "women caribbean premier league", "women's caribbean premier league"),
     "T20 Blaze": ("blaze", "t20 blaze"),
     "Charlotte Edwards Cup": ("charlotte edwards cup", "cec"),
     "FairBreak Invitational Tournament": ("fairbreak", "fairbreak invitational", "fairbreak invitational tournament"),
     "Women's Super Smash": ("women super smash", "women's super smash", "wss"),
-    "Super Smash": ("super smash", "men super smash"),
     "Women's T20 Challenge": ("women t20 challenge", "women's t20 challenge", "wtc"),
     "Women's Cricket Super League": ("wsl", "women cricket super league", "women's cricket super league"),
     "T20 League": ("t20 league",),
@@ -140,17 +139,16 @@ def _format(match: dict, competition_values: list[str]) -> str:
     return ""
 
 def _team_values(match: dict) -> list[str]:
-    candidates = []
-    for key in ("teama", "team_a", "team1", "home_team", "team_home"):
-        raw = match.get(key)
-        if raw:
-            candidates.append(_clean(raw))
-    for key in ("teamb", "team_b", "team2", "away_team", "team_away"):
-        raw = match.get(key)
-        if raw:
-            candidates.append(_clean(raw))
-    # Prefer the provider's canonical side objects; do not return duplicate team labels.
-    return candidates[:2] if len(candidates) >= 2 else []
+    def first(keys: tuple[str, ...]) -> str:
+        for key in keys:
+            value = _clean(match.get(key))
+            if value:
+                return value
+        return ""
+    team1 = first(("teama", "team_a", "team1", "home_team", "team_home"))
+    team2 = first(("teamb", "team_b", "team2", "away_team", "team_away"))
+    return [team1, team2] if team1 and team2 else []
+
 
 def _gender(match: dict, teams: list[str], competition_values: list[str]) -> str:
     text = " ".join([_clean(match.get("gender")), *teams, *competition_values]).casefold()
