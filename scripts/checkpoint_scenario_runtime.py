@@ -249,6 +249,7 @@ PROFILE_NUMERIC = [
     "venue_first_innings_runs_avg_10",
     "venue_bat_first_win_rate_10",
     "matchup_win_rate_10",
+]
 DYNAMIC_NUMERIC = [
     "innings", "checkpoint", "runs", "wickets", "run_rate",
     "overs_remaining", "target", "runs_required", "required_rate",
