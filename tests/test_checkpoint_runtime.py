@@ -92,6 +92,26 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(payload["chase_scenarios"], [])
         self.assertIn(payload["status"], {"ready", "no_checkpoint_data"})
 
+    def test_hundred_uses_its_own_model_format(self):
+        fmt, competition, gender = _fixture_scope({
+            "format_str": "T20",
+            "competition": {"title": "The Hundred"},
+            "gender": "female",
+            "teama": {"name": "London Spirit"}, "teamb": {"name": "Oval Invincibles"},
+        })
+        self.assertEqual(fmt, "THE_HUNDRED")
+        self.assertEqual(competition, "The Hundred")
+        self.assertEqual(gender, "female")
+        artifact = self.artifact()
+        prediction = predict_checkpoint_state(
+            artifact, fmt=fmt, gender=gender, competition=competition, venue="Lord's",
+            batting_team="London Spirit", bowling_team="Oval Invincibles", season=2026,
+            toss_decision="bat", toss_winner="London Spirit", innings=1,
+            checkpoint=6, runs=42, wickets=1,
+        )
+        self.assertEqual(prediction["checkpoint"], 6)
+        self.assertEqual(prediction["overs_remaining"], 14.0)
+
     def test_t20_international_uses_trained_t20i_format_label(self):
         fmt, competition, gender = _fixture_scope({
             "format_str": "T20",
