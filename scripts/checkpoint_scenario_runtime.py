@@ -642,7 +642,7 @@ def build_match_scenario_payload(match, artifact):
         return {"status": "waiting_for_toss", "message": "Toss confirm hone ke baad scenario precompute hoga."}
     batting_first = toss_winner if toss_decision == "bat" else (teams[1] if toss_winner.casefold() == teams[0].casefold() else teams[0])
     bowling_first = teams[1] if batting_first.casefold() == teams[0].casefold() else teams[0]
-    total_overs = 20 if fmt in {"T20", "T20I"} else 50
+    total_overs = 20 if fmt in {"T20", "T20I", "T20_LEAGUE", "THE_HUNDRED"} else 50
     checkpoints = HUNDRED_CHECKPOINTS if fmt == "THE_HUNDRED" else (T20_CHECKPOINTS if fmt in {"T20", "T20I", "T20_LEAGUE"} else ODI_CHECKPOINTS)
     year = match.get("season") or (datetime.fromtimestamp(int(match.get("timestamp_start") or 0), timezone.utc).year if match.get("timestamp_start") else datetime.now(timezone.utc).year)
     bands = artifact["inference_profiles"].get("scenario_bands", {})
