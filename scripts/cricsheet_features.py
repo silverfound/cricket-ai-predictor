@@ -38,6 +38,12 @@ def _phase(over_number, match_format):
         if over_number < 40:
             return "middle"
         return "death"
+    if match_format == "THE_HUNDRED":
+        if over_number < 5:
+            return "powerplay"
+        if over_number < 15:
+            return "middle"
+        return "death"
     if over_number < 6:
         return "powerplay"
     if over_number < 15:
@@ -216,7 +222,7 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
     for raw_innings in payload.get("innings") or []:
         if raw_innings.get("super_over"):
             continue
-        summary = extract_innings_summary(raw_innings, "ODI" if model_format == "ODI" else "T20", balls_per_over)
+        summary = extract_innings_summary(raw_innings, model_format, balls_per_over)
         summary["bowling_team"] = next((team for team in teams if team != summary["batting_team"]), "")
         innings.append(summary)
     if not innings:
