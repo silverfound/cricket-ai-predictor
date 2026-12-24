@@ -40,7 +40,6 @@ LEAGUE_ALIASES = {
     "Women's Premier League": ("wpl", "women premier league", "women's premier league"),
     "The Hundred": ("the hundred", "hundred", "100-ball"),
     "T20 Blast": ("t20 blast", "vitality blast", "blast"),
-    "County Championship": ("county championship",),
     "T20 Blast Women": ("women t20 blast", "women's t20 blast"),
     "Women's Caribbean Premier League": ("wcpl", "women caribbean premier league", "women's caribbean premier league"),
     "T20 Blaze": ("blaze", "t20 blaze"),
@@ -114,6 +113,8 @@ def _resolve_league(values: list[str]) -> str:
     return ""
 
 def _format(match: dict, competition_values: list[str]) -> str:
+    if any("the hundred" in _norm(value) or _norm(value) == "hundred" for value in competition_values):
+        return "THE_HUNDRED"
     candidates = [
         match.get("format_str"), match.get("match_type"), match.get("format"),
         match.get("match_format"), match.get("type"),
