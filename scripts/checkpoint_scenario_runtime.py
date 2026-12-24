@@ -630,6 +630,43 @@ def _actual_toss(match):
     return _team_name(winner), decision
 
 
+
+def _historical_records_for_match(artifact, fmt, gender, venue, teams):
+    profiles = artifact.get("inference_profiles", {}).get("historical_records", {})
+    if not profiles:
+        return {"status": "no_historical_record_file"}
+    venue_key = _key(fmt, gender, venue)
+    team_rows, matchup_rows, h2h_rows = [], [], []
+    for team in teams:
+        opponent = next((name for name in teams if name != team), "")
+        team_rows.extend({"team": team, **row} for row in
+            profiles.get("venue_team_score_bands", {}).get(_key(fmt, gender, venue, team), []))
+        matchup_rows.extend({"batting_team": team, "bowling_team": opponent, **row} for row in
+            profiles.get("venue_matchup_score_bands", {}).get(_key(fmt, gender, venue, team, opponent), []))
+        h2h = profiles.get("head_to_head", {}).get(_key(fmt, gender, team, opponent))
+        if h2h:
+            h2h_rows.append({"team": team, "opponent": opponent, **h2h})
+    checkpoint_rows = []
+    prefix = venue_key + "|"
+    for key, row in profiles.get("checkpoint_states", {}).items():
+        if not key.startswith(prefix):
+            continue
+        parts = key.split("|")
+        if len(parts) >= 9 and parts[3] in teams and parts[4] in teams:
+            checkpoint_rows.append({"batting_team": parts[3], "bowling_team": parts[4], **row})
+    checkpoint_rows.sort(key=lambda row: (row["innings"], row["checkpoint"], row["batting_team"], row["wickets"], row["runs_from"]))
+    return {
+        "status": "available", "venue": venue, "format": fmt, "gender": gender,
+        "venue_score_bands": profiles.get("venue_score_bands", {}).get(venue_key, []),
+        "venue_team_score_bands": team_rows,
+        "venue_matchup_score_bands": matchup_rows,
+        "head_to_head": h2h_rows,
+        "checkpoint_states": checkpoint_rows[:120],
+        "minimum_matches": int(profiles.get("minimum_matches", 2)),
+        "warning": profiles.get("warning", "Historical descriptive records only."),
+    }
+
+
 def build_match_scenario_payload(match, artifact):
     unsupported = _unsupported_match_reason(match)
     if unsupported:
@@ -645,9 +682,10 @@ def build_match_scenario_payload(match, artifact):
         return {"status": "unavailable", "message": "Team identity resolve nahi hui."}
     venue_obj = match.get("venue") or {}
     venue = str(venue_obj.get("name") or venue_obj.get("venue") or "")
+    historical_records = _historical_records_for_match(artifact, fmt, gender, venue, teams)
     toss_winner, toss_decision = _actual_toss(match)
     if not toss_winner or not toss_decision:
-        return {"status": "waiting_for_toss", "message": "Toss confirm hone ke baad scenario precompute hoga."}
+        return {"status": "waiting_for_toss", "message": "Toss confirm hone ke baad scenario precompute hoga.", "historical_records": historical_records}
     batting_first = toss_winner if toss_decision == "bat" else (teams[1] if toss_winner.casefold() == teams[0].casefold() else teams[0])
     bowling_first = teams[1] if batting_first.casefold() == teams[0].casefold() else teams[0]
     total_overs = 20 if fmt in {"T20", "T20I", "T20_LEAGUE", "THE_HUNDRED"} else 50
@@ -682,6 +720,7 @@ def build_match_scenario_payload(match, artifact):
         "status": "ready" if first_scenarios else "no_checkpoint_data",
         "model": "checkpoint-scenario-v1",
         "format": fmt, "competition": competition,
+        "historical_records": historical_records,
         "toss": {"winner": toss_winner, "decision": toss_decision},
         "first_innings_scenarios": first_scenarios,
         "chase_scenarios": chase_scenarios,
