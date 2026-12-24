@@ -2310,7 +2310,7 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     }
     const checkpoints = scope.fmt === 'ODI' ? [10,20,30,40,50] : (scope.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
     const checkpointUnit = scope.fmt === 'THE_HUNDRED' ? 'balls' : 'overs';
-    const options = checkpoints.map((v,i) => '<option value="' + v + '"' + (i===0?' selected':'') + '>' + v + ' ' + checkpointUnit + '</option>').join('');
+    const options = checkpoints.map((v,i) => '<option value="' + v + '"' + (i===0?' selected':'') + '>' + (scope.fmt === 'THE_HUNDRED' ? v * 5 : v) + ' ' + checkpointUnit + '</option>').join('');
     const safe1 = escapeScenarioText(team1), safe2 = escapeScenarioText(team2);
     root.insertAdjacentHTML('beforeend',
         '<div id="' + panelId + '" style="margin-top:12px;padding:10px;border:1px solid #0ea5e9;border-radius:8px;background:#101d2d;">' +
