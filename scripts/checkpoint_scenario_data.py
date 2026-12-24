@@ -117,6 +117,12 @@ def build_checkpoint_dataset(matches):
         "first_date": None, "last_date": None,
     })
     archive_report = {}
+    player_patterns = defaultdict(lambda: {
+        "appearances": 0, "events": 0, "milestone_50": 0, "centuries": 0,
+        "three_wicket_hauls": 0, "five_wicket_hauls": 0,
+        "team_wins": 0, "team_losses": 0, "runs_total": 0, "wickets_total": 0,
+        "first_date": None, "last_date": None,
+    })
     for label, archive_name, competition in sources:
         archive = fetch_archive(archive_name)
         accepted_files = 0
@@ -159,6 +165,43 @@ def build_checkpoint_dataset(matches):
             regulation_overs = 50 if fmt == "ODI" else 20
             if not _is_standard_target(innings_raw, first_total, regulation_overs):
                 continue
+            # Build independent descriptive player milestones from delivery-derived
+            # Cricsheet summaries. These records never enter model features.
+            for player_innings in normalized["innings"][:2]:
+                bat_team = str(player_innings.get("batting_team") or "")
+                bowl_team = str(player_innings.get("bowling_team") or "")
+                for player_name, stats in (player_innings.get("batters") or {}).items():
+                    runs = int(stats.get("runs") or 0)
+                    if runs < 50 or not bat_team or not bowl_team:
+                        continue
+                    key = (fmt, normalized["gender"], normalized["competition"], venue,
+                           "batter", bat_team, bowl_team, str(player_name))
+                    row = player_patterns[key]
+                    row["appearances"] += 1
+                    row["events"] += 1
+                    row["milestone_50"] += int(runs >= 50)
+                    row["centuries"] += int(runs >= 100)
+                    row["team_wins"] += int(normalized["winner"] == bat_team)
+                    row["team_losses"] += int(normalized["winner"] != bat_team)
+                    row["runs_total"] += runs
+                    row["first_date"] = min(row["first_date"], normalized["date"]) if row["first_date"] else normalized["date"]
+                    row["last_date"] = max(row["last_date"], normalized["date"]) if row["last_date"] else normalized["date"]
+                for player_name, stats in (player_innings.get("bowlers") or {}).items():
+                    wickets = int(stats.get("wickets") or 0)
+                    if wickets < 3 or not bowl_team or not bat_team:
+                        continue
+                    key = (fmt, normalized["gender"], normalized["competition"], venue,
+                           "bowler", bowl_team, bat_team, str(player_name))
+                    row = player_patterns[key]
+                    row["appearances"] += 1
+                    row["events"] += 1
+                    row["three_wicket_hauls"] += int(wickets >= 3)
+                    row["five_wicket_hauls"] += int(wickets >= 5)
+                    row["team_wins"] += int(normalized["winner"] == bowl_team)
+                    row["team_losses"] += int(normalized["winner"] != bowl_team)
+                    row["wickets_total"] += wickets
+                    row["first_date"] = min(row["first_date"], normalized["date"]) if row["first_date"] else normalized["date"]
+                    row["last_date"] = max(row["last_date"], normalized["date"]) if row["last_date"] else normalized["date"]
             # A first innings ending early with wickets in hand is likely shortened;
             # do not silently train it as a standard-innings example.
             if int(first_summary.get("legal_balls") or 0) < regulation_overs * balls_per_over and int(first_summary.get("wickets") or 0) < 10:
@@ -520,8 +563,16 @@ def build_checkpoint_dataset(matches):
             "checkpoint_states": item["checkpoint_states"],
             "first_date": item["first_date"], "last_date": item["last_date"],
         })
+    player_pattern_rows = []
+    for key, values in sorted(player_patterns.items()):
+        fmt, gender, competition, venue, role, team, opponent, player = key
+        player_pattern_rows.append({
+            "format": fmt, "gender": gender, "competition": competition, "venue": venue,
+            "role": role, "team": team, "opponent": opponent, "player": player, **values,
+        })
     return states, {
         "source": "Cricsheet official JSON", "license": "ODC-BY 1.0",
+        "player_patterns": player_pattern_rows,
         "coverage_rows": coverage_rows, "coverage_team_competition_rows": len(coverage_rows),
         "scenario_states": len(states), "archives": archive_report,
         "note": "Coverage reflects only completed, in-scope Cricsheet matches with valid innings; sparse team/opponent/venue cells require hierarchical backoff.",
