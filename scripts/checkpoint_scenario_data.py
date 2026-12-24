@@ -38,7 +38,7 @@ def _delivery_totals(innings, balls_per_over):
             if not wides and not no_balls:
                 legal_balls += 1
         completed = legal_balls // max(1, balls_per_over)
-        if completed in CHECKPOINTS.get("ODI" if innings.get("_format") == "ODI" else "T20I", ()):
+        if completed in CHECKPOINTS.get(str(innings.get("_format") or "T20I"), ()):
             snapshots[completed] = {
                 "overs": completed, "runs": score, "wickets": min(MAX_WICKETS, wickets),
                 "legal_balls": legal_balls,
@@ -176,7 +176,7 @@ def build_checkpoint_dataset(matches):
                 target = first_total + 1 if is_chase else 0
                 match_winner = normalized["winner"]
                 batting_won = int(match_winner == batting)
-                cov = coverage[(fmt, normalized["competition"], batting)]
+                cov = coverage[(fmt, normalized["gender"], normalized["competition"], batting)]
                 cov["matches"].add(normalized["match_id"])
                 cov["innings"] += 1
                 cov["deliveries"] += sum(len(o.get("deliveries") or []) for o in raw_innings.get("overs") or [])
@@ -511,9 +511,9 @@ def build_checkpoint_dataset(matches):
             "accepted_matches": accepted_files,
         }
     coverage_rows = []
-    for (fmt, competition, team), item in sorted(coverage.items()):
+    for (fmt, gender, competition, team), item in sorted(coverage.items()):
         coverage_rows.append({
-            "format": fmt, "competition": competition, "team": team,
+            "format": fmt, "gender": gender, "competition": competition, "team": team,
             "matches": len(item["matches"]), "innings": item["innings"],
             "deliveries": item["deliveries"], "seasons": sorted(item["seasons"]),
             "venues": sorted(item["venues"]), "opponents": sorted(item["opponents"]),
