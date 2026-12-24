@@ -437,7 +437,7 @@ def _recency_features(prefix, rows, current_date):
 def _time_window_features(prefix, rows, current_date):
     """Separate recent form from long-run record using strictly pre-match dates."""
     current = date.fromisoformat(current_date)
-    windows = (("12m", 365), ("3y", 1095), ("5y", 1825))
+    windows = (("3m", 90), ("6m", 180), ("9m", 270), ("12m", 365), ("2y", 730), ("3y", 1095), ("5y", 1825))
     result = {}
     metrics = ("win", "run_rate", "bowling_economy", "bowling_wickets",
                "death_run_rate", "wickets_lost")
@@ -533,7 +533,7 @@ def build_chronological_training_rows(matches, k_factor=24.0):
             row.update(_time_window_features("team2_comp", comp_rows2, match_date))
             comp_environment = scoring_environment[(*scope, match.get("competition", ""))]
             format_environment = scoring_environment[(*scope, "__ALL_COMPETITIONS__")]
-            for label, days in (("12m", 365), ("3y", 1095), ("5y", 1825)):
+            for label, days in (("3m", 90), ("6m", 180), ("9m", 270), ("12m", 365), ("2y", 730), ("3y", 1095), ("5y", 1825)):
                 row[f"competition_scoring_runs_{label}"] = _window_average(comp_environment, "first_innings_runs", match_date, days)
                 row[f"competition_scoring_rate_{label}"] = _window_average(comp_environment, "first_innings_runs_per_100_balls", match_date, days)
                 row[f"format_scoring_runs_{label}"] = _window_average(format_environment, "first_innings_runs", match_date, days)
