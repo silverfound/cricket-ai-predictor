@@ -1,0 +1,57 @@
+name: Install trained checkpoint model (one-time/manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Successful training workflow run ID containing checkpoint-scenario-runtime"
+        required: true
+        type: string
+        default: "51515368324"
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: cricket-pages-refresh
+  cancel-in-progress: false
+
+jobs:
+  publish-model-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the already-trained model artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          CONCLUSION="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.conclusion')"
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "Source training run is not successful: $CONCLUSION"
+            exit 1
+          fi
+          mkdir -p /tmp/checkpoint-runtime
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \\
+            --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
+          test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
+          test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
+          test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+          gzip -9 -c /tmp/checkpoint-runtime/checkpoint_scenario_browser.json \\
+            > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz
+      - name: Publish stable model release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+              --title "Checkpoint scenario model v1" \\
+              --notes "One-time trained model package for production inference. Training is not part of the 15-minute API refresh workflow."
+          fi
+          gh release upload checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --clobber \\
+            /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib \\
+            /tmp/checkpoint-runtime/checkpoint_scenario_report.json \\
+            /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz
+          gh release view checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
