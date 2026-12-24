@@ -44,6 +44,8 @@ SUPPORTED_LEAGUE_LABELS = {
     "women's super smash": "Women's Super Smash",
     "women's t20 blast": "Women's T20 Blast",
     "women's t20 challenge": "Women's T20 Challenge",
+    "wsl": "Women's Cricket Super League",
+    "women's cricket super league": "Women's Cricket Super League",
 }
 SUPPORTED_LEAGUES = set(SUPPORTED_LEAGUE_LABELS)
 SUPPORTED_LEAGUE_ALIASES = {
@@ -335,11 +337,17 @@ def _fixture_scope(match):
         gender = "female" if "female" in gender or "women" in gender or "women" in comp_key else "male"
         return "THE_HUNDRED", "The Hundred", gender
     if "t20" in fmt_raw or "twenty" in fmt_raw or "20 over" in fmt_raw:
-        gender = str(match.get("gender") or "").casefold()
-        if "female" in gender or "women" in gender or "women" in comp_key:
-            gender = "female"
-        else:
-            gender = "male"
+        gender_raw = " ".join([
+            str(match.get("gender") or ""),
+            str((match.get("teama") or {}).get("name") or ""),
+            str((match.get("teamb") or {}).get("name") or ""),
+            str(match.get("team1") or ""), str(match.get("team2") or ""),
+        ]).casefold()
+        women_only = any(name in comp_key for name in (
+            "t20 blaze", "charlotte edwards cup", "fairbreak",
+            "women's cricket super league",
+        ))
+        gender = "female" if women_only or "female" in gender_raw or "women" in gender_raw or "women" in comp_key else "male"
         league = next((name for name in SUPPORTED_LEAGUES if name in comp_key), None)
         alias = next((label for token, label in SUPPORTED_LEAGUE_ALIASES.items()
                       if re.search(r"(?<![a-z0-9])" + re.escape(token) + r"(?![a-z0-9])", comp_key)), None)
