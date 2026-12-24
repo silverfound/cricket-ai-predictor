@@ -306,6 +306,27 @@ def _profile(artifact, group, exact_key, fallback_key=None, minimum=8):
     return {}, "insufficient-history"
 
 
+INTERNATIONAL_TEAM_NAMES = {
+    "afghanistan", "australia", "bangladesh", "canada", "england",
+    "hong kong", "india", "ireland", "italy", "kenya", "malaysia",
+    "namibia", "nepal", "netherlands", "new zealand", "nigeria",
+    "oman", "pakistan", "papua new guinea", "scotland", "singapore",
+    "south africa", "sri lanka", "thailand", "uganda",
+    "united arab emirates", "united states of america", "united states",
+    "west indies", "zimbabwe", "jersey", "germany", "tanzania",
+    "rwanda", "botswana", "malawi", "vanuatu", "fiji", "bermuda",
+    "cayman islands", "guernsey", "isle of man", "kuwait", "qatar",
+    "samoa", "vanuatu", "mozambique", "philippines", "brazil",
+}
+
+
+def _is_international_team(value):
+    """Recognize senior national sides, keeping domestic franchises out of T20I."""
+    name = re.sub(r"\\b(women|woman|men|male|female)\\b", " ", str(value or "").casefold())
+    name = re.sub(r"\\s+", " ", name).strip()
+    return name in INTERNATIONAL_TEAM_NAMES
+
+
 def _fixture_scope(match):
     fmt_raw = str(match.get("format_str") or match.get("match_type") or "").casefold()
     competition = str(
@@ -325,7 +346,13 @@ def _fixture_scope(match):
             str(match.get("team1") or ""), str(match.get("team2") or ""),
         ]).casefold()
         gender = "female" if "female" in gender_raw or "women" in gender_raw or "women" in comp_key else "male"
-        is_international = any(token in comp_key for token in ("international", "world cup", "icc", "asia cup", "championship"))
+        team_names = [
+            (match.get("teama") or {}).get("name") or match.get("team1") or "",
+            (match.get("teamb") or {}).get("name") or match.get("team2") or "",
+        ]
+        is_international = (
+            len(team_names) == 2 and all(_is_international_team(name) for name in team_names)
+        ) or any(token in comp_key for token in ("international", "world cup", "icc", "asia cup", "championship"))
         return ("ODI", "International ODI", gender) if is_international else (None, competition, gender)
     if "the hundred" in comp_key or "hundred" in fmt_raw:
         gender = " ".join([
@@ -354,7 +381,14 @@ def _fixture_scope(match):
         if league or alias:
             competition = SUPPORTED_LEAGUE_LABELS[league] if league else alias
             return "T20_LEAGUE", competition, gender
-        if any(token in comp_key for token in ("international", "world cup", "icc", "asia cup")):
+        team_names = [
+            (match.get("teama") or {}).get("name") or match.get("team1") or "",
+            (match.get("teamb") or {}).get("name") or match.get("team2") or "",
+        ]
+        is_international = (
+            len(team_names) == 2 and all(_is_international_team(name) for name in team_names)
+        ) or any(token in comp_key for token in ("international", "world cup", "icc", "asia cup"))
+        if is_international:
             return "T20I", "International T20", gender
     return None, competition, "male"
 
