@@ -45,6 +45,7 @@ jobs:
       - name: Test checkpoint extraction, profiles, and runtime inference
         run: |
           python -m py_compile scripts/export_checkpoint_browser_model.py
+          node --check script.js
           node tests/test_checkpoint_browser_runtime.js
           python -m unittest discover -s tests -p 'test_checkpoint_scenarios.py' -v
           python -m unittest discover -s tests -p 'test_checkpoint_runtime.py' -v
