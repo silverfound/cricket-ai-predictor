@@ -113,6 +113,7 @@ class CheckpointRuntimeTests(unittest.TestCase):
         prediction = predict_checkpoint_state(artifact, checkpoint=6, **common)
         self.assertEqual(prediction["checkpoint"], 6)
         self.assertEqual(prediction["overs_remaining"], 14.0)
+        self.assertEqual(prediction["current_run_rate"], 7.0)
 
     def test_t20_international_uses_trained_t20i_format_label(self):
         fmt, competition, gender = _fixture_scope({
