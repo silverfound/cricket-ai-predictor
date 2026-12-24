@@ -2237,7 +2237,7 @@ function checkpointManualScope(match, matchType, competitionTitle, payload) {
     } else if (fmt === 'T20' && /international|world cup|icc|asia cup/.test(rawCompetition)) {
         competition = 'International T20'; fmt = 'T20I';
     }
-    const gender = /women|female|womens/.test(rawCompetition + ' ' + String(match?.gender || payload?.gender || '')) ? 'female' : 'male';
+    const gender = /women|female|womens/.test(rawCompetition + ' ' + String(match?.gender || payload?.gender || '') + ' ' + String(team1 || '') + ' ' + String(team2 || '')) ? 'female' : 'male';
     const supported = competition === 'International ODI' || competition === 'International T20' || isHundred || Boolean(league);
     return { fmt, competition, gender, supported };
 }
@@ -2325,7 +2325,7 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
         '<label style="font-size:11px;color:#cbd5e1;">Innings<select id="manual-cp-innings" style="display:block;width:100%;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"><option value="1">1st innings</option><option value="2">2nd innings</option></select></label>' +
         '<label style="font-size:11px;color:#cbd5e1;">Batting team<select id="manual-cp-batting" style="display:block;width:100%;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"><option value="' + safe1 + '">' + safe1 + '</option><option value="' + safe2 + '">' + safe2 + '</option></select></label>' +
-        '<label style="font-size:11px;color:#cbd5e1;">Completed ' + (scope.fmt === 'THE_HUNDRED' ? 'sets' : 'overs') + '<select id="manual-cp-checkpoint" style="display:block;width:100%;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;">' + options + '</select></label>' +
+        '<label style="font-size:11px;color:#cbd5e1;">Completed ' + (scope.fmt === 'THE_HUNDRED' ? 'balls' : 'overs') + '<select id="manual-cp-checkpoint" style="display:block;width:100%;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;">' + options + '</select></label>' +
         '<label style="font-size:11px;color:#cbd5e1;">Runs<input id="manual-cp-runs" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 72" style="display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"></label>' +
         '<label style="font-size:11px;color:#cbd5e1;">Wickets<input id="manual-cp-wickets" type="number" min="0" max="10" step="1" inputmode="numeric" value="0" style="display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"></label>' +
         '<label id="manual-cp-target-wrap" style="font-size:11px;color:#cbd5e1;display:none;">Target<input id="manual-cp-target" type="number" min="1" step="1" inputmode="numeric" placeholder="First innings target" style="display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:3px;background:#0f172a;color:white;border:1px solid #334155;border-radius:5px;"></label>' +
@@ -2471,8 +2471,8 @@ async function runManualCheckpointPrediction() {
             '<br><b style="font-size:19px;color:#00ffcc;">' + prediction.batting_team_probability.toFixed(2) + '%</b></span>' +
             '<span style="text-align:right;">' + escapeScenarioText(bowlingTeam) +
             '<br><b style="font-size:19px;color:#fb7185;">' + prediction.bowling_team_probability.toFixed(2) + '%</b></span></div>' +
-            '<p style="margin:7px 0 0;color:#cbd5e1;">Score: ' + runs + '/' + wickets + ' after ' + checkpoint +
-            (context.fmt === 'THE_HUNDRED' ? ' balls' : ' overs') + ' | Rate ' + (runs / checkpoint).toFixed(2) + (innings === 2 ? ' | Target ' + target + ' | Required rate ' + requiredRate : '') + '</p>' +
+            '<p style="margin:7px 0 0;color:#cbd5e1;">Score: ' + runs + '/' + wickets + ' after ' + (context.fmt === 'THE_HUNDRED' ? checkpoint * 5 : checkpoint) +
+            (context.fmt === 'THE_HUNDRED' ? ' balls' : ' overs') + ' | Rate ' + (runs / checkpoint).toFixed(2) + (context.fmt === 'THE_HUNDRED' ? ' per 5-ball set' : '') + (innings === 2 ? ' | Target ' + target + ' | Required rate ' + requiredRate : '') + '</p>' +
             '<p style="margin:5px 0 0;color:#94a3b8;">Elo-implied batting probability: ' + prediction.elo_batting_probability.toFixed(2) +
             '% | Elo points (bat/bowl): ' + prediction.batting_elo_points.toFixed(1) + '/' + prediction.bowling_elo_points.toFixed(1) +
             ' | History confidence: ' + confidence + ' | Samples (bat/bowl/venue): ' + samples.join('/') + '</p>' +
