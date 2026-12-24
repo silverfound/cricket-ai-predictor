@@ -98,6 +98,13 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         bowling = _team_match_stats(match, "Bowlers")
         self.assertAlmostEqual(bowling["bowling_economy"], 50 / 6)
 
+    def test_hundred_phase_boundaries_follow_five_ball_sets(self):
+        from scripts.cricsheet_features import _phase
+        self.assertEqual(_phase(4, "THE_HUNDRED"), "powerplay")
+        self.assertEqual(_phase(5, "THE_HUNDRED"), "middle")
+        self.assertEqual(_phase(14, "THE_HUNDRED"), "middle")
+        self.assertEqual(_phase(15, "THE_HUNDRED"), "death")
+
     def test_time_windows_are_strictly_pre_match_and_separate(self):
         from scripts.cricsheet_features import _time_window_features
         rows = [
