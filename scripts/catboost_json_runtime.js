@@ -175,8 +175,12 @@
       let scenarioRuns = null;
       if (legacyInnings === 1 && Number.isFinite(Number(scenario.score_q50))) scenarioRuns = Number(scenario.score_q50);
       else if (legacyInnings === 2 && legacyTarget > 0 && Number.isFinite(Number(scenario.target_ratio_q50))) scenarioRuns = Number(scenario.target_ratio_q50) * legacyTarget;
-      const weight = scenarioRuns == null || samples < 3 ? 0 : Math.min(0.4, samples / (samples + 20));
-      const predicted = Math.max(0, weight * (scenarioRuns ?? 0) + (1 - weight) * modelRuns);
+      // Historical scenario profiles are descriptive context only. Holdout validation
+      // showed blending them into the score forecast worsens MAE, so keep the
+      // state-aware model forecast authoritative until a separately validated
+      // calibration policy is available.
+      const weight = 0;
+      const predicted = modelRuns;
       return { predicted_runs: predicted, model_predicted_runs: modelRuns,
         scenario_historical_median: scenarioRuns, scenario_sample_matches: samples,
         scenario_source: scenario._profile_source || 'model_only_sparse_scenario',
@@ -215,10 +219,12 @@
       scenarioTotalRuns = Number(scenario.target_ratio_q50) * target;
     }
     if (scenarioTotalRuns != null) scenarioRemainingRuns = Math.max(0, scenarioTotalRuns - currentRuns);
-    const scenarioWeight = scenarioRemainingRuns == null || scenarioSamples < 3
-      ? 0 : Math.min(0.4, scenarioSamples / (scenarioSamples + 20));
-    const remainingRuns = Math.max(0, scenarioWeight * (scenarioRemainingRuns ?? 0) +
-      (1 - scenarioWeight) * modelRemainingRuns);
+    // Keep historical ground/team scenarios available as context, but do not
+    // blend them into the live forecast: chronological holdout tests showed
+    // that scenario blending regresses the model-only MAE at every tested
+    // minimum-sample threshold.
+    const scenarioWeight = 0;
+    const remainingRuns = modelRemainingRuns;
     let predictedRuns = currentRuns + remainingRuns;
     if (innings === 2 && target > 0) predictedRuns = Math.min(target, predictedRuns);
     return { predicted_runs: predictedRuns, predicted_remaining_runs: remainingRuns,
