@@ -1,5 +1,21 @@
 const assert = require('node:assert/strict');
 const runtime = require('../scripts/catboost_json_runtime.js');
+const groundRegistry = [
+  { name: 'Junction Oval', aliases: ['St Kilda Cricket Ground'] },
+  { name: 'Melbourne Cricket Ground', aliases: ['MCG'] },
+  { name: 'The Gabba', aliases: ['Brisbane Cricket Ground'] }
+];
+assert.equal(runtime.normalizeVenueName('Junction Oval', groundRegistry), 'Junction Oval');
+assert.equal(runtime.normalizeVenueName('Junction Oval, Melbourne', groundRegistry), 'Junction Oval');
+assert.equal(runtime.normalizeVenueName('St Kilda Cricket Ground, Melbourne', groundRegistry), 'Junction Oval');
+assert.equal(runtime.normalizeVenueName('MCG, Melbourne', groundRegistry), 'Melbourne Cricket Ground');
+assert.equal(runtime.normalizeVenueName('Brisbane Cricket Ground', groundRegistry), 'The Gabba');
+assert.equal(runtime.normalizeVenueName('New City Cricket Ground', groundRegistry), 'New City Cricket Ground');
+assert.equal(runtime.normalizeVenueName('Shared Oval', [
+  { name: 'Ground A', aliases: ['Shared Oval'] },
+  { name: 'Ground B', aliases: ['Shared Oval'] }
+]), 'Shared Oval');
+
 const bundle = {
   model_type: 'checkpoint_scenario_browser_numeric_v1',
   features: { count: 2, categorical_indices: { format: { ODI: 0 } }, numeric_indices: { checkpoint: 1 } },
