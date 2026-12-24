@@ -2422,7 +2422,7 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     if (!scope.supported || !scope.fmt) {
         const reason = scope.missing?.length
             ? 'Match identity incomplete: ' + scope.missing.join(', ') + '. API ke available alternate fields resolve nahi hue; ground/team/format guess nahi kiya gaya.'
-            : 'Is competition/format ke liye verified model route available nahi.';
+            : String(payload?.message || 'Is competition/format ke liye verified model route available nahi.');
         root.insertAdjacentHTML('beforeend', '<div id="' + panelId + '" style="margin-top:12px;padding:9px;border:1px solid #475569;border-radius:7px;color:#fbbf24;">Manual AI model: ' + escapeScenarioText(reason) + '</div>');
         return;
     }
