@@ -65,7 +65,7 @@ jobs:
             /tmp/advanced_training_coverage.json
             /tmp/checkpoint_states.json
             /tmp/checkpoint_coverage.json
-          key: cricsheet-${{ hashFiles('data/model_scope.json', 'scripts/checkpoint_scenario_data.py', 'scripts/cricsheet_features.py') }}-v4
+          key: cricsheet-${{ hashFiles('data/model_scope.json', 'scripts/download_cricsheet_training_data.py', 'scripts/checkpoint_scenario_data.py', 'scripts/cricsheet_features.py', 'scripts/cricket_identity.py') }}-v4
 
       - name: Restore frozen, previously trained checkpoint model
         if: ${{ !inputs.full_retrain }}
@@ -107,9 +107,14 @@ jobs:
           set -euo pipefail
           TAG="cricsheet-training-data-v1"
           mkdir -p /tmp/cricsheet-cache /tmp/cricsheet-release
-          if [ -s /tmp/cricsheet-cache/all_json.zip ]; then
-            echo "CRICSHEET_ARCHIVE_ACTIONS_CACHE_HIT"
-          elif gh release view "$TAG" >/dev/null 2>&1; then
+          if [ -s /tmp/cricsheet-cache/all_json.zip ] && [ -s /tmp/cricsheet-cache/all_json.zip.sha256 ]; then
+            if (cd /tmp/cricsheet-cache && sha256sum -c all_json.zip.sha256); then
+              echo "CRICSHEET_ARCHIVE_ACTIONS_CACHE_HIT"
+            else
+              rm -f /tmp/cricsheet-cache/all_json.zip /tmp/cricsheet-cache/all_json.zip.sha256
+            fi
+          fi
+          if [ ! -s /tmp/cricsheet-cache/all_json.zip ] && gh release view "$TAG" >/dev/null 2>&1; then
             if gh release download "$TAG" --pattern "all_json.zip" --pattern "all_json.zip.sha256" --dir /tmp/cricsheet-release; then
               cp /tmp/cricsheet-release/all_json.zip /tmp/cricsheet-cache/all_json.zip
               cp /tmp/cricsheet-release/all_json.zip.sha256 /tmp/cricsheet-cache/all_json.zip.sha256
@@ -118,7 +123,7 @@ jobs:
             else
               echo "CRICSHEET_RELEASE_ASSET_MISSING; source download will run once and republish it."
             fi
-          else
+          elif [ ! -s /tmp/cricsheet-cache/all_json.zip ]; then
             echo "CRICSHEET_DURABLE_ARCHIVE_NOT_YET_CREATED; first successful source download will publish it."
           fi
 
