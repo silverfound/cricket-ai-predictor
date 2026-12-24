@@ -125,7 +125,7 @@ class CheckpointRuntimeTests(unittest.TestCase):
     def test_additional_womens_t20_leagues_are_supported(self):
         competitions = [
             "T20 Blaze", "Charlotte Edwards Cup", "FairBreak Invitational Tournament",
-            "Women's Super Smash", "Women's T20 Blast", "Women's T20 Challenge",
+            "Women's Super Smash", "Women's T20 Blast", "Women's T20 Challenge", "Women's Cricket Super League",
         ]
         for competition in competitions:
             with self.subTest(competition=competition):
@@ -133,6 +133,16 @@ class CheckpointRuntimeTests(unittest.TestCase):
                     "format_str": "T20", "competition": {"title": competition},
                     "gender": "female", "teama": {"name": "Women Team A"},
                     "teamb": {"name": "Women Team B"},
+                })
+                self.assertEqual(result[0], "T20_LEAGUE")
+                self.assertEqual(result[2], "female")
+
+    def test_women_only_t20_competitions_infer_female_without_metadata(self):
+        for competition in ("T20 Blaze", "Charlotte Edwards Cup", "FairBreak Invitational Tournament", "Women's Cricket Super League"):
+            with self.subTest(competition=competition):
+                result = _fixture_scope({
+                    "format_str": "T20", "competition": {"title": competition},
+                    "teama": {"name": "Team A"}, "teamb": {"name": "Team B"},
                 })
                 self.assertEqual(result[0], "T20_LEAGUE")
                 self.assertEqual(result[2], "female")
