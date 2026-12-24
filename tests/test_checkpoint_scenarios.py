@@ -223,5 +223,45 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertIsNotNone(result["brier_score"])
 
 
+
+    def test_scenario_replay_uses_only_exact_ground_history_and_reports_ground_mae(self):
+        from scripts.export_checkpoint_browser_model import _evaluate_scenario_forecasts, _scenario_profile_for_row
+        profiles = {"venue_batting_bowling_scenarios": {
+            "exact:T20I|male|International T20|Ground A|Team A|Team B|1|6": {
+                "sample_matches": 10, "score_q20": 45, "score_q50": 50, "score_q80": 58
+            },
+            "team_matchup:T20I|male|Team A|Team B|1|6": {
+                "sample_matches": 30, "score_q20": 60, "score_q50": 65, "score_q80": 72
+            }
+        }}
+        row = {"format": "T20I", "gender": "male", "competition": "International T20",
+               "venue": "Ground A", "batting_team": "Team A", "bowling_team": "Team B",
+               "innings": 1, "checkpoint": 6}
+        profile, source = _scenario_profile_for_row(profiles, row)
+        self.assertEqual(source, "exact_competition_venue_batting_bowling")
+        self.assertEqual(profile["score_q50"], 50)
+        rows = [{**row, "match_id": f"m{i}", "runs": 55} for i in range(5)]
+        result = _evaluate_scenario_forecasts(pd.DataFrame(rows), [40] * 5, profiles)
+        overall = result["overall"]
+        self.assertEqual(overall["test_states"], 5)
+        self.assertEqual(overall["ground_specific_states"], 5)
+        self.assertAlmostEqual(overall["model_only_mae_runs"], 15.0)
+        self.assertLess(overall["scenario_blended_mae_runs"], overall["model_only_mae_runs"])
+        self.assertIn("T20I|male|Ground A|1|6", result["by_ground_innings_checkpoint"])
+
+    def test_scenario_replay_falls_back_to_team_matchup_for_unseen_ground(self):
+        from scripts.export_checkpoint_browser_model import _scenario_profile_for_row
+        profiles = {"venue_batting_bowling_scenarios": {
+            "team_matchup:T20I|male|Team A|Team B|1|6": {
+                "sample_matches": 12, "score_q50": 62
+            }
+        }}
+        row = {"format": "T20I", "gender": "male", "competition": "International T20",
+               "venue": "Unseen Ground", "batting_team": "Team A", "bowling_team": "Team B",
+               "innings": 1, "checkpoint": 6}
+        profile, source = _scenario_profile_for_row(profiles, row)
+        self.assertEqual(source, "team_matchup_across_venues")
+        self.assertEqual(profile["sample_matches"], 12)
+
 if __name__ == "__main__":
     unittest.main()
