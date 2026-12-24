@@ -13,6 +13,8 @@ on:
       - "scripts/train_checkpoint_scenarios.py"
       - "scripts/export_checkpoint_browser_model.py"
       - "scripts/checkpoint_scenario_runtime.py"
+      - "script.js"
+      - "index.html"
       - "tests/test_checkpoint_scenarios.py"
       - "tests/test_checkpoint_runtime.py"
 
