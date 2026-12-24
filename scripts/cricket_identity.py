@@ -239,7 +239,11 @@ def resolve_match_identity(match: dict) -> dict:
         elif any(token in comp_key for token in ("world cup", "icc", "asia cup", "international")):
             fmt, competition, competition_type = "ODI", "International ODI", "international"
         else:
-            fmt, competition, competition_type = "", competition_text, "unsupported_domestic_odi"
+            # Domestic/other ODI identities remain ODI and use the broad ODI
+            # profile fallback; they are not mislabeled as international.
+            fmt = "ODI"
+            competition = competition_text or "Unclassified ODI Competition"
+            competition_type = "unverified_odi_competition"
     else:
         fmt, competition, competition_type = "", competition_text, "unsupported_format"
     missing = []
