@@ -2327,9 +2327,13 @@ function checkpointManualScope(match, matchType, competitionTitle, payload, team
         if (league[0] === 'sa20') competition = 'SA20';
         if (league[0] === 'international league t20') competition = 'International League T20';
         fmt = 'T20_LEAGUE';
-    } else if (fmt === 'ODI' && /international|world cup|icc|asia cup|championship/.test(rawCompetition)) {
+    } else if (fmt === 'ODI' &&
+        (isCheckpointInternationalTeam(resolvedTeam1) && isCheckpointInternationalTeam(resolvedTeam2) ||
+         /international|world cup|icc|asia cup|championship/.test(rawCompetition))) {
         competition = 'International ODI';
-    } else if (fmt === 'T20' && /international|world cup|icc|asia cup/.test(rawCompetition)) {
+    } else if (fmt === 'T20' &&
+        (isCheckpointInternationalTeam(resolvedTeam1) && isCheckpointInternationalTeam(resolvedTeam2) ||
+         /international|world cup|icc|asia cup/.test(rawCompetition))) {
         competition = 'International T20'; fmt = 'T20I';
     }
     const gender = String(payload?.gender || '').toLowerCase() ||
