@@ -155,7 +155,36 @@
     if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
     const projection = bundle.innings_score_projection;
     if (!projection || !projection.model || !projection.features) throw new Error('Automatic innings score projection model is not included in this browser bundle');
-    if (!projection.features.numeric_indices?.runs || !projection.features.numeric_indices?.wickets || !projection.features.numeric_indices?.target_checkpoint) throw new Error('State-aware score projection model has not been published yet; refusing to show a pre-match-only forecast as live');
+    if (state.target_checkpoint == null) {
+      // Backward-compatible pre-match projection for older callers. Live forecast
+      // callers must supply target_checkpoint and use the state-aware bundle below.
+      const legacyInnings = Number(state.innings || 1);
+      const legacyTarget = legacyInnings === 2 ? Number(state.target || 0) : 0;
+      if (legacyInnings === 2 && (!Number.isInteger(legacyTarget) || legacyTarget < 1)) throw new Error('A valid first-innings target is required for the second-innings forecast');
+      const legacyBuilt = checkpointFeatureVector(bundle, { ...state, innings: legacyInnings, runs: 0, wickets: 0, target: legacyTarget });
+      const legacyFeatures = projection.features, legacyVector = new Array(Number(legacyFeatures.count || 0)).fill(0);
+      for (const [name, value] of Object.entries(legacyBuilt.categorical || {})) {
+        const map = legacyFeatures.categorical_indices?.[name] || {}, index = map[value] ?? map.__UNKNOWN__;
+        if (Number.isInteger(index)) legacyVector[index] = 1;
+      }
+      for (const [name, index] of Object.entries(legacyFeatures.numeric_indices || {})) {
+        const value = legacyBuilt.numeric[name]; legacyVector[index] = Number.isFinite(Number(value)) ? Number(value) : -1;
+      }
+      const modelRuns = Math.max(0, predictRaw(projection.model, legacyVector));
+      const scenario = legacyBuilt.history?.scenario || {}, samples = Number(scenario.sample_matches || 0);
+      let scenarioRuns = null;
+      if (legacyInnings === 1 && Number.isFinite(Number(scenario.score_q50))) scenarioRuns = Number(scenario.score_q50);
+      else if (legacyInnings === 2 && legacyTarget > 0 && Number.isFinite(Number(scenario.target_ratio_q50))) scenarioRuns = Number(scenario.target_ratio_q50) * legacyTarget;
+      const weight = scenarioRuns == null || samples < 3 ? 0 : Math.min(0.4, samples / (samples + 20));
+      const predicted = Math.max(0, weight * (scenarioRuns ?? 0) + (1 - weight) * modelRuns);
+      return { predicted_runs: predicted, model_predicted_runs: modelRuns,
+        scenario_historical_median: scenarioRuns, scenario_sample_matches: samples,
+        scenario_source: scenario._profile_source || 'model_only_sparse_scenario',
+        scenario_weight: weight, feature_vector: legacyVector, history: legacyBuilt.history,
+        innings: legacyInnings, target: legacyTarget };
+    }
+    if (projection.features.numeric_indices?.runs == null || projection.features.numeric_indices?.wickets == null ||
+        projection.features.numeric_indices?.target_checkpoint == null) throw new Error('State-aware score projection model has not been published yet; refusing to show a pre-match-only forecast as live');
     const innings = Number(state.innings || 1);
     if (![1, 2].includes(innings)) throw new Error('Innings score projection supports innings one or two');
     const target = innings === 2 ? Number(state.target || 0) : 0;
