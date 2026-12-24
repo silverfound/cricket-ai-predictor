@@ -2222,6 +2222,7 @@ function checkpointManualScope(match, matchType, competitionTitle, payload) {
         ["women's super smash", ["women's super smash", 'super smash women']],
         ["women's t20 blast", ["women's t20 blast"]],
         ["women's t20 challenge", ["women's t20 challenge"]],
+        ["women's cricket super league", ["women's cricket super league", 'wsl']],
     ];
     const league = leagues.find(([label, aliases]) => aliases.some(alias => rawCompetition.includes(alias)));
     let competition = isHundred ? 'The Hundred' : '';
@@ -2237,7 +2238,8 @@ function checkpointManualScope(match, matchType, competitionTitle, payload) {
     } else if (fmt === 'T20' && /international|world cup|icc|asia cup/.test(rawCompetition)) {
         competition = 'International T20'; fmt = 'T20I';
     }
-    const gender = /women|female|womens/.test(rawCompetition + ' ' + String(match?.gender || payload?.gender || '') + ' ' + String(team1 || '') + ' ' + String(team2 || '')) ? 'female' : 'male';
+    const womenOnlyCompetition = /t20 blaze|charlotte edwards cup|fairbreak invitational|women's cricket super league/.test(rawCompetition);
+    const gender = womenOnlyCompetition || /women|female|womens/.test(rawCompetition + ' ' + String(match?.gender || payload?.gender || '') + ' ' + String(team1 || '') + ' ' + String(team2 || '')) ? 'female' : 'male';
     const supported = competition === 'International ODI' || competition === 'International T20' || isHundred || Boolean(league);
     return { fmt, competition, gender, supported };
 }
