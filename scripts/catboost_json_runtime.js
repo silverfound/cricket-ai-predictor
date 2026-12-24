@@ -112,13 +112,15 @@
     const fallback = profiles.competition?.[compKey] || profiles.format?.[formatKey] || {};
     const checkpoint = Number(state.checkpoint), innings = Number(state.innings);
     const runs = Number(state.runs), wickets = Number(state.wickets);
-    const oversRemaining = Math.max(0, (fmt === 'ODI' ? 50 : 20) - checkpoint);
+    const inningsLength = fmt === 'ODI' ? 50 : 20;
+    const oversRemaining = Math.max(0, inningsLength - checkpoint);
+    const targetCheckpoint = Number(state.target_checkpoint ?? checkpoint);
     const target = innings === 2 && Number(state.target) > 0 ? Number(state.target) : 0;
     const runsRequired = innings === 2 && target > 0 ? Math.max(0, target - runs) : 0;
     const requiredRate = innings === 2 && target > 0 && oversRemaining > 0 ? runsRequired / oversRemaining : 0;
     const numeric = {
       innings, checkpoint, runs, wickets, run_rate: checkpoint > 0 ? runs / checkpoint : 0,
-      overs_remaining: oversRemaining, target, runs_required: runsRequired, required_rate: requiredRate,
+      overs_remaining: oversRemaining, target_checkpoint: targetCheckpoint, target, runs_required: runsRequired, required_rate: requiredRate,
       toss_winner_batting: state.toss_winner && battingTeam.toLowerCase() === String(state.toss_winner).toLowerCase() ? 1 : 0
     };
     for (const source of [fallback, batting, bowling, venueProfile, matchup]) {
@@ -157,7 +159,11 @@
     if (![1, 2].includes(innings)) throw new Error('Innings score projection supports innings one or two');
     const target = innings === 2 ? Number(state.target || 0) : 0;
     if (innings === 2 && (!Number.isInteger(target) || target < 1)) throw new Error('A valid first-innings target is required for the second-innings forecast');
-    const built = checkpointFeatureVector(bundle, { ...state, innings, runs: 0, wickets: 0, target });
+    const currentCheckpoint = Math.max(0, Number(state.checkpoint || 0));
+    const targetCheckpoint = Math.max(currentCheckpoint, Number(state.target_checkpoint ?? currentCheckpoint));
+    const currentRuns = Math.max(0, Number(state.runs || 0));
+    const built = checkpointFeatureVector(bundle, { ...state, innings, checkpoint: currentCheckpoint,
+      target_checkpoint: targetCheckpoint, runs: currentRuns, wickets: Number(state.wickets || 0), target });
     const features = projection.features, vector = new Array(Number(features.count || 0)).fill(0);
     for (const [name, value] of Object.entries(built.categorical || {})) {
       const map = features.categorical_indices?.[name] || {}, index = map[value] ?? map.__UNKNOWN__;
@@ -166,24 +172,30 @@
     for (const [name, index] of Object.entries(features.numeric_indices || {})) {
       const value = built.numeric[name]; vector[index] = Number.isFinite(Number(value)) ? Number(value) : -1;
     }
-    const modelRuns = Math.max(0, predictRaw(projection.model, vector));
-    const scenario = built.history?.scenario || {};
+    const modelRemainingRuns = Math.max(0, predictRaw(projection.model, vector));
+    const scenario = chooseVenueMatchupScenario(bundle.inference_profiles || {}, {
+      ...state, innings, checkpoint: targetCheckpoint, target
+    }) || {};
     const scenarioSamples = Number(scenario.sample_matches || 0);
-    let scenarioRuns = null;
+    let scenarioRemainingRuns = null;
+    let scenarioTotalRuns = null;
     if (innings === 1 && Number.isFinite(Number(scenario.score_q50))) {
-      scenarioRuns = Number(scenario.score_q50);
+      scenarioTotalRuns = Number(scenario.score_q50);
     } else if (innings === 2 && target > 0 && Number.isFinite(Number(scenario.target_ratio_q50))) {
-      scenarioRuns = Number(scenario.target_ratio_q50) * target;
+      scenarioTotalRuns = Number(scenario.target_ratio_q50) * target;
     }
-    // Historical scenario influence grows with the number of completed matches,
-    // but remains capped so the learned model and chase target retain priority.
-    const scenarioWeight = scenarioRuns == null || scenarioSamples < 3
+    if (scenarioTotalRuns != null) scenarioRemainingRuns = Math.max(0, scenarioTotalRuns - currentRuns);
+    const scenarioWeight = scenarioRemainingRuns == null || scenarioSamples < 3
       ? 0 : Math.min(0.4, scenarioSamples / (scenarioSamples + 20));
-    const predictedRuns = Math.max(0, scenarioWeight * scenarioRuns + (1 - scenarioWeight) * modelRuns);
-    return { predicted_runs: predictedRuns, model_predicted_runs: modelRuns,
-      scenario_historical_median: scenarioRuns, scenario_sample_matches: scenarioSamples,
-      scenario_source: scenario._profile_source || 'model_only_sparse_scenario',
-      scenario_weight: scenarioWeight, feature_vector: vector, history: built.history, innings, target };
+    const remainingRuns = Math.max(0, scenarioWeight * (scenarioRemainingRuns ?? 0) +
+      (1 - scenarioWeight) * modelRemainingRuns);
+    let predictedRuns = currentRuns + remainingRuns;
+    if (innings === 2 && target > 0) predictedRuns = Math.min(target, predictedRuns);
+    return { predicted_runs: predictedRuns, predicted_remaining_runs: remainingRuns,
+      model_predicted_remaining_runs: modelRemainingRuns, scenario_historical_total: scenarioTotalRuns,
+      scenario_sample_matches: scenarioSamples, scenario_source: scenario._profile_source || 'model_only_sparse_scenario',
+      scenario_weight: scenarioWeight, feature_vector: vector, history: built.history,
+      innings, target, current_checkpoint: currentCheckpoint, target_checkpoint: targetCheckpoint };
   }
   function predictFirstInningsScore(bundle, state) {
     return predictInningsScore(bundle, { ...state, innings: 1, target: 0 });
