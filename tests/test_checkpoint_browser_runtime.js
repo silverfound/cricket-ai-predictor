@@ -95,6 +95,24 @@ const groundHistoryBeatsCrossVenueMatchup = runtime.predictInningsScore(
 );
 assert.equal(groundHistoryBeatsCrossVenueMatchup.scenario_source, 'venue_across_teams');
 assert.equal(groundHistoryBeatsCrossVenueMatchup.scenario_sample_matches, 5);
+const groundFeatureBundle = {
+  model_type: 'checkpoint_scenario_browser_numeric_v1',
+  features: { count: 2, categorical_indices: { venue: { 'Ground A': 0, 'Ground B': 1 } }, numeric_indices: {} },
+  inference_profiles: { batting:{}, bowling:{}, venue:{}, matchup:{}, competition:{}, format:{}, venue_batting_bowling_scenarios:{} },
+  innings_score_projection: {
+    features: { count: 2, categorical_indices: { venue: { 'Ground A': 0, 'Ground B': 1 } }, numeric_indices: {} },
+    model: { features_info: { float_features: [{feature_index:0},{feature_index:1}] }, scale_and_bias: [1,[0]],
+      oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:1,border:0.5}], leaf_values: [100,150] }] }
+  }
+};
+const groundAProjection = runtime.predictInningsScore(groundFeatureBundle, {...state, venue:'Ground A'});
+const groundBProjection = runtime.predictInningsScore(groundFeatureBundle, {...state, venue:'Ground B'});
+assert.equal(groundAProjection.feature_vector[0], 1);
+assert.equal(groundAProjection.feature_vector[1], 0);
+assert.equal(groundBProjection.feature_vector[0], 0);
+assert.equal(groundBProjection.feature_vector[1], 1);
+assert.equal(groundAProjection.model_predicted_runs, 100);
+assert.equal(groundBProjection.model_predicted_runs, 150);
 const noHistoryFallback = runtime.predictInningsScore(projectionBundle, {...state, venue:'Unknown Ground', batting_team:'New Team', bowling_team:'New Opponent'});
 assert.equal(noHistoryFallback.scenario_source, 'model_only_no_matching_history');
 assert.ok(Number.isFinite(noHistoryFallback.predicted_runs));
