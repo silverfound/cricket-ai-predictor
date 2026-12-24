@@ -41,6 +41,18 @@ WOMEN_ONLY_COMPETITIONS = {
     for canonical, metadata in _COMPETITIONS.items()
     if metadata.get("gender") == "female"
 }
+TEAM_COMPETITION_PATH = ROOT / "data" / "team_competitions.json"
+try:
+    _TEAM_COMPETITION_DATA = json.loads(TEAM_COMPETITION_PATH.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    _TEAM_COMPETITION_DATA = {"teams": []}
+TEAM_COMPETITION_INDEX: dict[tuple[str, str], set[str]] = {}
+for item in _TEAM_COMPETITION_DATA.get("teams", []):
+    team_key = re.sub(r"[^a-z0-9]+", " ", str(item.get("team") or "").casefold()).strip()
+    gender_key = str(item.get("gender") or "male").casefold()
+    competition_name = str(item.get("competition") or "").strip()
+    if team_key and competition_name:
+        TEAM_COMPETITION_INDEX.setdefault((team_key, gender_key), set()).add(competition_name)
 
 INTERNATIONAL_TEAMS = {
     "afghanistan", "australia", "bangladesh", "canada", "england", "hong kong",
@@ -95,6 +107,24 @@ def _resolve_league(values: list[str]) -> str:
             if matched:
                 return canonical
     return ""
+
+def _resolve_team_competition(teams: list[str], gender: str) -> str:
+    """Infer a league only when both fixture sides map to the same league."""
+    if len(teams) != 2 or not all(teams):
+        return ""
+    mapped = []
+    for team in teams:
+        key = _norm(canonical_team_name(team))
+        competitions = TEAM_COMPETITION_INDEX.get((key, gender), set())
+        if len(competitions) != 1:
+            return ""
+        mapped.append(next(iter(competitions)))
+    return mapped[0] if mapped[0] == mapped[1] else ""
+
+
+def _league_category(competition: str) -> str:
+    return str((_COMPETITIONS.get(competition) or {}).get("category") or "franchise_league")
+
 
 def _format(match: dict, competition_values: list[str]) -> str:
     if any("the hundred" in _norm(value) or _norm(value) == "hundred" for value in competition_values):
@@ -205,16 +235,16 @@ def resolve_match_identity(match: dict) -> dict:
     raw_teams = _team_values(match)
     teams = [canonical_team_name(team) for team in raw_teams]
     fmt_raw = _format(match, competition_values)
-    league = _resolve_league(competition_values)
     gender = _gender(match, teams, competition_values)
+    league = _resolve_league(competition_values) or _resolve_team_competition(teams, gender)
     venue, venue_status = resolve_ground_name(_venue_value(match))
     competition_text = next(iter(competition_values), "")
     comp_key = " ".join(_norm(value) for value in competition_values)
-    if fmt_raw == "THE_HUNDRED":
+    if fmt_raw == "THE_HUNDRED" or league == "The Hundred":
         fmt, competition, competition_type = "THE_HUNDRED", "The Hundred", "franchise_league"
     elif fmt_raw == "T20":
         if league:
-            fmt, competition, competition_type = "T20_LEAGUE", league, "franchise_league"
+            fmt, competition, competition_type = "T20_LEAGUE", league, _league_category(league)
         elif len(teams) == 2 and all(_is_international_team(team) for team in teams):
             fmt, competition, competition_type = "T20I", "International T20", "international"
         elif any(token in comp_key for token in ("world cup", "icc", "asia cup", "international")):
