@@ -41,6 +41,29 @@
     if (format && Number(format.sample_matches || 0) >= 8) return { ...format, _profile_source: 'format' };
     return {};
   }
+  function normalizeVenueName(value, grounds) {
+    const raw = String(value || '').trim().replace(/\\s+/g, ' ');
+    if (!raw) return '';
+    const normalize = text => String(text || '').normalize('NFKD').toLowerCase()
+      .replace(/[\\u0300-\\u036f]/g, '').replace(/&/g, ' and ')
+      .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+    const target = normalize(raw);
+    const matches = [];
+    for (const ground of Array.isArray(grounds) ? grounds : []) {
+      const canonical = String(ground?.name || '').trim();
+      if (!canonical) continue;
+      const labels = [canonical, ...(Array.isArray(ground.aliases) ? ground.aliases : [])];
+      const matched = labels.some(label => {
+        const alias = normalize(label);
+        return alias && (target === alias || target.startsWith(alias + ' ') || target.endsWith(' ' + alias));
+      });
+      if (matched) matches.push(canonical);
+    }
+    const unique = [...new Set(matches)];
+    // Never guess when an alias is ambiguous; preserve the provider's label.
+    return unique.length === 1 ? unique[0] : raw;
+  }
+
   function chooseVenueMatchupScenario(profiles, state) {
     const fmt = String(state.fmt || state.format || '');
     const gender = String(state.gender || 'male');
@@ -164,7 +187,7 @@
   function predictFirstInningsScore(bundle, state) {
     return predictInningsScore(bundle, { ...state, innings: 1, target: 0 });
   }
-  const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint, predictFirstInningsScore, predictInningsScore, chooseVenueMatchupScenario };
+  const api = { validate, predictRaw, predictProbability, sigmoid, checkpointFeatureVector, predictCheckpoint, predictFirstInningsScore, predictInningsScore, chooseVenueMatchupScenario, normalizeVenueName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CatBoostJsonRuntime = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
