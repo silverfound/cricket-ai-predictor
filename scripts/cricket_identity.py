@@ -1,0 +1,259 @@
+"""Canonical match identity resolution for the checkpoint scenario model.
+
+Resolve API team, format, competition and venue labels before model inference.
+Unknown venue labels are preserved as normalized identities so new grounds do not
+silently disable inference; only genuinely missing identity fields are reported.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+try:
+    from scripts.team_identity import canonical_team_name
+    from scripts.prediction_formats import match_type
+except ModuleNotFoundError as exc:
+    if exc.name != "scripts":
+        raise
+    from team_identity import canonical_team_name
+    from prediction_formats import match_type
+
+ROOT = Path(__file__).resolve().parents[1]
+GROUND_REGISTRY_PATH = ROOT / "data" / "grounds.json"
+
+# Canonical league names are stable model identities; provider abbreviations and
+# alternate spellings map here without requiring model retraining.
+LEAGUE_ALIASES = {
+    "Indian Premier League": ("ipl", "indian premier league"),
+    "Pakistan Super League": ("psl", "pakistan super league"),
+    "Big Bash League": ("bbl", "big bash", "big bash league"),
+    "Women's Big Bash League": ("wbbl", "wbb", "women big bash league", "women's big bash league"),
+    "Caribbean Premier League": ("cpl", "caribbean premier league"),
+    "Bangladesh Premier League": ("bpl", "bangladesh premier league"),
+    "Lanka Premier League": ("lpl", "lanka premier league"),
+    "International League T20": ("ilt20", "ilt", "international league t20"),
+    "Major League Cricket": ("mlc", "major league cricket"),
+    "Nepal Premier League": ("npl", "nepal premier league"),
+    "SA20": ("sa20", "south africa20"),
+    "Women's Premier League": ("wpl", "women premier league", "women's premier league"),
+    "The Hundred": ("the hundred", "hundred", "100-ball"),
+    "T20 Blast": ("t20 blast", "vitality blast", "blast"),
+    "County Championship": ("county championship",),
+    "T20 Blast Women": ("women t20 blast", "women's t20 blast"),
+    "Women's Caribbean Premier League": ("wcpl", "women caribbean premier league", "women's caribbean premier league"),
+    "T20 Blaze": ("blaze", "t20 blaze"),
+    "Charlotte Edwards Cup": ("charlotte edwards cup", "cec"),
+    "FairBreak Invitational Tournament": ("fairbreak", "fairbreak invitational", "fairbreak invitational tournament"),
+    "Women's Super Smash": ("women super smash", "women's super smash", "wss"),
+    "Super Smash": ("super smash", "men super smash"),
+    "Women's T20 Challenge": ("women t20 challenge", "women's t20 challenge", "wtc"),
+    "Women's Cricket Super League": ("wsl", "women cricket super league", "women's cricket super league"),
+    "T20 League": ("t20 league",),
+    "Abu Dhabi T10": ("abu dhabi t10", "t10 league"),
+}
+LEAGUE_INDEX = {
+    re.sub(r"[^a-z0-9]+", " ", alias.casefold()).strip(): canonical
+    for canonical, aliases in LEAGUE_ALIASES.items()
+    for alias in aliases
+}
+
+INTERNATIONAL_TEAMS = {
+    "afghanistan", "australia", "bangladesh", "canada", "england", "hong kong",
+    "india", "ireland", "italy", "kenya", "malaysia", "namibia", "nepal",
+    "netherlands", "new zealand", "nigeria", "oman", "pakistan",
+    "papua new guinea", "scotland", "singapore", "south africa", "sri lanka",
+    "thailand", "uganda", "united arab emirates", "united states of america",
+    "united states", "west indies", "zimbabwe", "jersey", "germany",
+    "tanzania", "rwanda", "botswana", "malawi", "vanuatu", "fiji", "bermuda",
+    "cayman islands", "guernsey", "isle of man", "kuwait", "qatar", "samoa",
+    "mozambique", "philippines", "brazil", "uganda", "saudi arabia",
+}
+
+def _clean(value: Any) -> str:
+    if isinstance(value, dict):
+        value = value.get("name") or value.get("title") or value.get("short_name") or value.get("abbr") or value.get("code")
+    return re.sub(r"\s+", " ", str(value or "").strip())
+
+def _norm(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", _clean(value).casefold()).strip()
+
+def _competition_values(match: dict) -> list[str]:
+    values = []
+    for key in ("competition", "league", "tournament", "series", "event"):
+        raw = match.get(key)
+        if isinstance(raw, dict):
+            for field in ("title", "name", "short_name", "abbr", "code"):
+                if raw.get(field):
+                    values.append(_clean(raw[field]))
+        elif raw:
+            values.append(_clean(raw))
+    for key in ("competition_name", "league_name", "tournament_name", "series_name", "event_name"):
+        if match.get(key):
+            values.append(_clean(match[key]))
+    # Preserve order but avoid duplicate labels.
+    return list(dict.fromkeys(value for value in values if value))
+
+def _resolve_league(values: list[str]) -> str:
+    for value in values:
+        key = _norm(value)
+        if not key:
+            continue
+        if key in LEAGUE_INDEX:
+            return LEAGUE_INDEX[key]
+        # Full names may include season/sponsor suffixes; abbreviations require
+        # token boundaries to avoid accidental substring matches.
+        for alias_key, canonical in sorted(LEAGUE_INDEX.items(), key=lambda item: -len(item[0])):
+            if len(alias_key) <= 5:
+                matched = re.search(r"(?<![a-z0-9])" + re.escape(alias_key) + r"(?![a-z0-9])", key)
+            else:
+                matched = alias_key in key
+            if matched:
+                return canonical
+    return ""
+
+def _format(match: dict, competition_values: list[str]) -> str:
+    candidates = [
+        match.get("format_str"), match.get("match_type"), match.get("format"),
+        match.get("match_format"), match.get("type"),
+    ]
+    for candidate in candidates:
+        value = _clean(candidate)
+        if not value:
+            continue
+        key = _norm(value)
+        if "hundred" in key or "100 ball" in key or "100 balls" in key:
+            return "THE_HUNDRED"
+        parsed = match_type(value)
+        if parsed == "ODI":
+            return "ODI"
+        if parsed == "T20":
+            return "T20"
+        if parsed == "T10":
+            return "T10"
+        if parsed == "Test":
+            return "TEST"
+    if any("the hundred" in _norm(value) for value in competition_values):
+        return "THE_HUNDRED"
+    return ""
+
+def _team_values(match: dict) -> list[str]:
+    candidates = []
+    for key in ("teama", "team_a", "team1", "home_team", "team_home"):
+        raw = match.get(key)
+        if raw:
+            candidates.append(_clean(raw))
+    for key in ("teamb", "team_b", "team2", "away_team", "team_away"):
+        raw = match.get(key)
+        if raw:
+            candidates.append(_clean(raw))
+    # Prefer the provider's canonical side objects; do not return duplicate team labels.
+    return candidates[:2] if len(candidates) >= 2 else []
+
+def _gender(match: dict, teams: list[str], competition_values: list[str]) -> str:
+    text = " ".join([_clean(match.get("gender")), *teams, *competition_values]).casefold()
+    return "female" if any(token in text for token in ("women", "woman", "female", "ladies")) else "male"
+
+def _is_international_team(value: str) -> bool:
+    tokens = [token for token in _norm(canonical_team_name(value)).split()
+              if token not in {"women", "woman", "men", "male", "female"}]
+    return " ".join(tokens) in INTERNATIONAL_TEAMS
+
+def _venue_value(match: dict) -> str:
+    for key in ("venue", "ground", "ground_name", "venue_name", "stadium", "stadium_name", "groundName"):
+        value = match.get(key)
+        if isinstance(value, dict):
+            for field in ("name", "ground", "venue", "title", "short_name"):
+                if value.get(field):
+                    return _clean(value[field])
+        elif value:
+            return _clean(value)
+    return ""
+
+def _ground_index() -> dict[str, str]:
+    try:
+        data = json.loads(GROUND_REGISTRY_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    index = {}
+    for ground in data.get("grounds", []):
+        canonical = _clean(ground.get("name"))
+        if not canonical:
+            continue
+        for label in (canonical, *(ground.get("aliases") or [])):
+            key = _norm(label)
+            if key:
+                index[key] = canonical
+    return index
+
+GROUND_INDEX = _ground_index()
+
+def resolve_ground_name(value: Any) -> tuple[str, str]:
+    """Return canonical known ground or a stable normalized unknown-ground label."""
+    raw = _clean(value)
+    if not raw:
+        return "", "missing"
+    key = _norm(raw)
+    if key in GROUND_INDEX:
+        return GROUND_INDEX[key], "registered"
+    # Provider often appends city/region after a canonical venue name.
+    matches = [(alias, canonical) for alias, canonical in GROUND_INDEX.items()
+               if key.startswith(alias + " ") or key.endswith(" " + alias)]
+    unique = {canonical for _, canonical in matches}
+    if len(unique) == 1:
+        return next(iter(unique)), "registered_alias"
+    # Unknown grounds remain usable model categories. Keep their source label,
+    # whitespace-normalized, instead of rejecting the whole fixture.
+    return raw, "unregistered_preserved"
+
+def resolve_match_identity(match: dict) -> dict:
+    """Resolve mandatory teams/format/ground plus competition context from API data."""
+    competition_values = _competition_values(match)
+    raw_teams = _team_values(match)
+    teams = [canonical_team_name(team) for team in raw_teams]
+    fmt_raw = _format(match, competition_values)
+    league = _resolve_league(competition_values)
+    gender = _gender(match, teams, competition_values)
+    venue, venue_status = resolve_ground_name(_venue_value(match))
+    competition_text = next(iter(competition_values), "")
+    comp_key = " ".join(_norm(value) for value in competition_values)
+    if fmt_raw == "THE_HUNDRED":
+        fmt, competition, competition_type = "THE_HUNDRED", "The Hundred", "franchise_league"
+    elif fmt_raw == "T20":
+        if league:
+            fmt, competition, competition_type = "T20_LEAGUE", league, "franchise_league"
+        elif len(teams) == 2 and all(_is_international_team(team) for team in teams):
+            fmt, competition, competition_type = "T20I", "International T20", "international"
+        elif any(token in comp_key for token in ("world cup", "icc", "asia cup", "international")):
+            fmt, competition, competition_type = "T20I", "International T20", "international"
+        elif competition_text:
+            # Unknown competition is not mislabeled domestic. Route it through
+            # the T20 league family with the provider's label and generic-format
+            # history fallback; report its unverified identity to the UI.
+            fmt, competition, competition_type = "T20_LEAGUE", competition_text, "unverified_t20_competition"
+        else:
+            fmt, competition, competition_type = "T20_LEAGUE", "Unclassified T20 Competition", "unverified_t20_competition"
+    elif fmt_raw == "ODI":
+        if len(teams) == 2 and all(_is_international_team(team) for team in teams):
+            fmt, competition, competition_type = "ODI", "International ODI", "international"
+        elif any(token in comp_key for token in ("world cup", "icc", "asia cup", "international")):
+            fmt, competition, competition_type = "ODI", "International ODI", "international"
+        else:
+            fmt, competition, competition_type = "", competition_text, "unsupported_domestic_odi"
+    else:
+        fmt, competition, competition_type = "", competition_text, "unsupported_format"
+    missing = []
+    if len(teams) != 2 or not all(teams) or _norm(teams[0]) == _norm(teams[1]):
+        missing.append("teams")
+    if not fmt:
+        missing.append("format")
+    if not venue:
+        missing.append("ground")
+    return {
+        "teams": teams, "format": fmt, "competition": competition,
+        "competition_type": competition_type, "competition_source": competition_text,
+        "league_verified": bool(league), "gender": gender, "venue": venue,
+        "venue_status": venue_status, "missing": missing,
+        "ready": not missing,
+    }
