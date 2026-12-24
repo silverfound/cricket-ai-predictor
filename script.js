@@ -1857,7 +1857,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
         const renderBands = (rows, heading) => {
             if (!Array.isArray(rows) || !rows.length) return "";
             return '<div style="margin-top:7px;"><b style="color:#fbbf24;">' + heading + '</b>' +
-                rows.slice(0, 7).map(row => '<div style="display:flex;justify-content:space-between;gap:7px;border-top:1px solid #334155;padding:5px 2px;font-size:10px;">' +
+                rows.slice().sort((a, b) => Number(b.matches || 0) - Number(a.matches || 0)).slice(0, 12).map(row => '<div style="display:flex;justify-content:space-between;gap:7px;border-top:1px solid #334155;padding:5px 2px;font-size:10px;">' +
                 '<span>' + escapeScenarioText(row.score_from) + '–' + escapeScenarioText(row.score_to) + ' (' + escapeScenarioText(row.matches) + ' matches)<br><small style="color:#94a3b8;">' + escapeScenarioText(row.first_date || "") + ' to ' + escapeScenarioText(row.last_date || "") + '</small></span>' +
                 '<span>Defend ' + escapeScenarioText(row.defend_rate) + '% | Chase ' + escapeScenarioText(row.chase_rate) + '%</span></div>').join("") + '</div>';
         };
