@@ -327,3 +327,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Research workflow refresh trigger: regenerate the isolated frozen-classifier candidate and chronological ground holdout report.
