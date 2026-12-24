@@ -152,6 +152,12 @@ def _team_values(match: dict) -> list[str]:
 
 def _gender(match: dict, teams: list[str], competition_values: list[str]) -> str:
     text = " ".join([_clean(match.get("gender")), *teams, *competition_values]).casefold()
+    women_only = (
+        "t20 blaze", "charlotte edwards cup", "fairbreak",
+        "women's cricket super league",
+    )
+    if any(token in _norm(value) for value in women_only for value in competition_values):
+        return "female"
     return "female" if any(token in text for token in ("women", "woman", "female", "ladies")) else "male"
 
 def _is_international_team(value: str) -> bool:
