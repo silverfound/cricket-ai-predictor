@@ -1873,6 +1873,17 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             ': ' + escapeScenarioText(row.runs_from) + '–' + escapeScenarioText(row.runs_to) + '/' +
             escapeScenarioText(row.wickets) + ' wkts — ' + escapeScenarioText(row.win_rate) + '% wins (' +
             escapeScenarioText(row.matches) + ' matches)</div>').join("");
+        const playerPatterns = (records.player_patterns || []).map(row => {
+            const details = row.role === "batter"
+                ? (Number(row.centuries || 0) + " centuries, " + Number(row.milestone_50 || 0) + " scores of 50+")
+                : (Number(row.five_wicket_hauls || 0) + " five-wicket hauls, " + Number(row.three_wicket_hauls || 0) + " hauls of 3+");
+            return '<div style="border-top:1px solid #334155;padding:6px 2px;font-size:10px;">' +
+                '<b>' + escapeScenarioText(row.player) + '</b> (' + escapeScenarioText(row.role) + ') — ' +
+                escapeScenarioText(row.team) + ' vs ' + escapeScenarioText(row.opponent) + ': ' +
+                details + '; team result ' + escapeScenarioText(row.team_wins) + 'W/' +
+                escapeScenarioText(row.team_losses) + 'L (' + escapeScenarioText(row.first_date) +
+                ' to ' + escapeScenarioText(row.last_date) + ')</div>';
+        }).join("");
         return '<details open style="margin-top:12px;border:1px solid #854d0e;border-radius:8px;padding:9px;background:#17130b;">' +
             '<summary style="cursor:pointer;color:#fbbf24;font-weight:bold;">Historical Record Card — separate from AI</summary>' +
             '<p style="font-size:10px;color:#cbd5e1;margin:5px 0;">Past results only; never mixed into AI win probability.</p>' +
@@ -1885,6 +1896,7 @@ function renderCheckpointScenarioPanel(match, team1, team2) {
             (h2h ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Head-to-head — all grounds</b>' + h2h + '</div>' : '') +
             ((records.competition_head_to_head || []).length ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Head-to-head — this competition</b>' + records.competition_head_to_head.map(row => '<div style="border-top:1px solid #334155;padding:5px 2px;font-size:10px;">' + escapeScenarioText(row.team) + ' vs ' + escapeScenarioText(row.opponent) + ': ' + escapeScenarioText(row.wins) + '/' + escapeScenarioText(row.matches) + ' wins (' + escapeScenarioText(row.win_rate) + '%)</div>').join('') + '</div>' : '') +
             (checkpoints ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Historical checkpoint situations</b>' + checkpoints + '</div>' : '') +
+            (playerPatterns ? '<div style="margin-top:7px;"><b style="color:#fbbf24;">Player milestones at this ground in this competition</b>' + playerPatterns + '</div>' : '') +
             '<p style="font-size:9px;color:#94a3b8;margin-top:7px;">Sample counts are shown; small samples are not guarantees.</p></details>';
     };
     const renderScenarioGroup = (scenarios, heading, openFirst) => {
