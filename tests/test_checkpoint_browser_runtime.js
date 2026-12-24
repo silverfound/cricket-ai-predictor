@@ -64,19 +64,19 @@ assert.equal(firstInningsForecast.model_predicted_runs, 180);
 assert.equal(firstInningsForecast.scenario_historical_median, 200);
 assert.equal(firstInningsForecast.scenario_sample_matches, 20);
 assert.equal(firstInningsForecast.scenario_source, 'exact_competition_venue_batting_bowling');
-assert.equal(firstInningsForecast.scenario_weight, 0.4);
-assert.equal(firstInningsForecast.predicted_runs, 188);
+assert.equal(firstInningsForecast.scenario_weight, 0);
+assert.equal(firstInningsForecast.predicted_runs, 180);
 assert.equal(firstInningsForecast.feature_vector[1], 30);
 const otherOpponent = runtime.predictInningsScore(projectionBundle, {...state, bowling_team:'C'});
 assert.equal(otherOpponent.scenario_historical_median, 150);
-assert.ok(Math.abs(otherOpponent.predicted_runs - 171.42857142857144) < 1e-9);
+assert.equal(otherOpponent.predicted_runs, 180);
 const secondInningsForecast = runtime.predictInningsScore(projectionBundle, {...state, innings: 2, target: 185, batting_team:'B', bowling_team:'A'});
 assert.equal(secondInningsForecast.innings, 2);
 assert.equal(secondInningsForecast.target, 185);
 assert.equal(secondInningsForecast.scenario_source, 'exact_competition_venue_batting_bowling');
 assert.equal(secondInningsForecast.scenario_sample_matches, 9);
 assert.equal(secondInningsForecast.scenario_historical_median, 159.1);
-assert.ok(secondInningsForecast.predicted_runs > 0);
+assert.equal(secondInningsForecast.scenario_weight, 0); assert.equal(secondInningsForecast.predicted_runs, 180);
 // Matrix checks: hold teams constant and change only ground; then hold ground constant and change both teams.
 const scenarioMatrixBundle = {...projectionBundle, inference_profiles: {
   ...projectionBundle.inference_profiles,
