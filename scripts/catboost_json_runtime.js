@@ -155,6 +155,7 @@
     if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
     const projection = bundle.innings_score_projection;
     if (!projection || !projection.model || !projection.features) throw new Error('Automatic innings score projection model is not included in this browser bundle');
+    if (!projection.features.numeric_indices?.runs || !projection.features.numeric_indices?.wickets || !projection.features.numeric_indices?.target_checkpoint) throw new Error('State-aware score projection model has not been published yet; refusing to show a pre-match-only forecast as live');
     const innings = Number(state.innings || 1);
     if (![1, 2].includes(innings)) throw new Error('Innings score projection supports innings one or two');
     const target = innings === 2 ? Number(state.target || 0) : 0;
