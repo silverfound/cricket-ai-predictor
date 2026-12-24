@@ -12,7 +12,9 @@ on:
       - "scripts/checkpoint_scenario_data.py"
       - "scripts/train_checkpoint_scenarios.py"
       - "scripts/export_checkpoint_browser_model.py"
+      - "scripts/checkpoint_scenario_runtime.py"
       - "tests/test_checkpoint_scenarios.py"
+      - "tests/test_checkpoint_runtime.py"
 
 concurrency:
   group: advanced-model-research-${{ github.event.pull_request.number || github.ref }}
