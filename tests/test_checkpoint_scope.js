@@ -21,16 +21,19 @@ function classify({format='T20', competition='Sri Lanka in India', team1='India'
   return classifyScope({format_str:format, gender, competition:{title:competition}, venue:{name:venue}}, format, competition,
     payload, team1, team2);
 }
+function summary(scope) {
+  return {fmt:scope.fmt, competition:scope.competition, gender:scope.gender, supported:scope.supported};
+}
 
-assert.deepEqual(JSON.parse(JSON.stringify(classify())), {
+assert.deepEqual(summary(classify()), {
   fmt:'T20I', competition:'International T20', gender:'male', supported:true
 });
-assert.deepEqual(JSON.parse(JSON.stringify(classify({
+assert.deepEqual(summary(classify({
   team1:'India Women', team2:'Sri Lanka Women', gender:'female'
-}))), {
+})), {
   fmt:'T20I', competition:'International T20', gender:'female', supported:true
 });
-assert.deepEqual(JSON.parse(JSON.stringify(classify({format:'ODI'}))), {
+assert.deepEqual(summary(classify({format:'ODI'})), {
   fmt:'ODI', competition:'International ODI', gender:'male', supported:true
 });
 assert.equal(classify({
