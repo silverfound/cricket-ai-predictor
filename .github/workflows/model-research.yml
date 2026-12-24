@@ -82,6 +82,7 @@ jobs:
           python scripts/export_checkpoint_browser_model.py \
             --input /tmp/checkpoint_states.json \
             --research-artifact /tmp/checkpoint_scenario_candidate.joblib \
+            --coverage /tmp/checkpoint_coverage.json \
             --output /tmp/checkpoint_scenario_browser.json
           test -s /tmp/checkpoint_scenario_browser.json
 
