@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import hashlib
 import os
 import time
 from collections import Counter
@@ -116,6 +117,7 @@ def collect_matches():
     matches = []
     report = {
         "source": "Cricsheet official JSON",
+        "scope_sha256": hashlib.sha256(SCOPE_PATH.read_bytes()).hexdigest(),
         "license": "Open Data Commons Attribution License 1.0",
         "source_url": "https://cricsheet.org/",
         "attribution": "Cricsheet (https://cricsheet.org/), data licensed under ODC-BY 1.0.",
@@ -179,11 +181,25 @@ def main():
     parser.add_argument("--report", default="/tmp/advanced_training_coverage.json")
     args = parser.parse_args()
 
+    output_path = Path(args.output)
+    report_path = Path(args.report)
+    expected_scope = hashlib.sha256(SCOPE_PATH.read_bytes()).hexdigest()
+    if output_path.is_file() and report_path.is_file():
+        try:
+            cached_report = json.loads(report_path.read_text(encoding="utf-8"))
+            cached_matches = json.loads(output_path.read_text(encoding="utf-8"))
+            if (cached_report.get("scope_sha256") == expected_scope
+                    and cached_report.get("total_matches", 0) == len(cached_matches)
+                    and len(cached_matches) > 0):
+                print("CRICSHEET_DATASET_CACHE_HIT matches=" + str(len(cached_matches)))
+                print("CRICSHEET_OUTPUT=" + str(output_path))
+                return
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            pass
+
     matches, report = collect_matches()
     if not matches:
         raise SystemExit("No in-scope Cricsheet matches were accepted.")
-    output_path = Path(args.output)
-    report_path = Path(args.report)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(matches, ensure_ascii=False), encoding="utf-8")
