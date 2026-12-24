@@ -84,7 +84,7 @@ def _build_historical_record_profiles(frame):
     first["score"] = pd.to_numeric(first["final_innings_runs"], errors="coerce")
     first["won"] = pd.to_numeric(first["batting_team_won"], errors="coerce")
     first = first.dropna(subset=["score", "won", "venue", "batting_team", "bowling_team"])
-    first["score_band"] = (first["score"].astype(int) // 20) * 20
+    first["score_band"] = (first["score"].astype(int) // 10) * 10
 
     def score_groups(source, columns):
         output = {}
@@ -121,10 +121,20 @@ def _build_historical_record_profiles(frame):
                 "win_rate": round(100.0 * wins / decided, 1),
             }
 
+    competition_h2h = {}
+    for keys, group in both.groupby(["format", "gender", "competition", "batting_team", "bowling_team"], dropna=False):
+        decided = int(group.loc[group["won"].isin([0, 1]), "match_id"].nunique())
+        wins = int(group.loc[group["won"].eq(1), "match_id"].nunique())
+        if decided >= 2:
+            competition_h2h["|".join(str(v) for v in keys)] = {
+                "matches": decided, "wins": wins, "losses": decided - wins,
+                "win_rate": round(100.0 * wins / decided, 1),
+            }
+
     states = frame.copy()
     states["runs_band"] = (pd.to_numeric(states["runs"], errors="coerce").fillna(0).astype(int) // 10) * 10
     checkpoint = {}
-    columns = ["format", "gender", "venue", "batting_team", "bowling_team",
+    columns = ["format", "gender", "competition", "venue", "batting_team", "bowling_team",
                "innings", "checkpoint", "wickets", "runs_band"]
     for keys, group in states.groupby(columns, dropna=False):
         decided = int(group.loc[pd.to_numeric(group["batting_team_won"], errors="coerce").isin([0, 1]), "match_id"].nunique())
@@ -134,15 +144,19 @@ def _build_historical_record_profiles(frame):
                 "matches": decided, "wins": wins, "losses": decided - wins,
                 "win_rate": round(100.0 * wins / decided, 1),
                 "runs_from": int(keys[-1]), "runs_to": int(keys[-1]) + 9,
-                "wickets": int(keys[7]), "checkpoint": int(keys[6]), "innings": int(keys[5]),
+                "wickets": int(keys[8]), "checkpoint": int(keys[7]), "innings": int(keys[6]),
             }
     return {
-        "schema_version": 1, "score_band_width": 20, "checkpoint_run_band_width": 10,
+        "schema_version": 1, "score_band_width": 10, "checkpoint_run_band_width": 10,
         "minimum_matches": 2,
         "venue_score_bands": score_groups(first, ["format", "gender", "venue"]),
         "venue_team_score_bands": score_groups(first, ["format", "gender", "venue", "batting_team"]),
         "venue_matchup_score_bands": score_groups(first, ["format", "gender", "venue", "batting_team", "bowling_team"]),
-        "head_to_head": h2h, "checkpoint_states": checkpoint,
+        "competition_venue_score_bands": score_groups(first, ["format", "gender", "competition", "venue"]),
+        "competition_venue_team_score_bands": score_groups(first, ["format", "gender", "competition", "venue", "batting_team"]),
+        "competition_venue_matchup_score_bands": score_groups(first, ["format", "gender", "competition", "venue", "batting_team", "bowling_team"]),
+        "head_to_head": h2h,
+        "competition_head_to_head": competition_h2h, "checkpoint_states": checkpoint,
         "warning": "Descriptive historical records only; sparse samples are omitted and this data never changes AI probability.",
     }
 
