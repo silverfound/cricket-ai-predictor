@@ -55,7 +55,7 @@ jobs:
           path: /tmp/cricsheet-cache
           key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v1
           restore-keys: |
-            cricsheet-${{ hashFiles('data/model_scope.json') }}-
+            cricsheet-
 
       - name: Download only in-scope Cricsheet history
         run: |
