@@ -44,7 +44,9 @@ jobs:
             /tmp/cricsheet-cache
             /tmp/advanced_training_matches.json
             /tmp/advanced_training_coverage.json
-          key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v1
+          key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v2
+          restore-keys: |
+            cricsheet-${{ hashFiles('data/model_scope.json') }}-v1
           restore-keys: |
 
       - name: Download only in-scope Cricsheet history
