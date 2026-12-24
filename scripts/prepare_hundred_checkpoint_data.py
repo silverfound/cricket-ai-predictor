@@ -45,7 +45,7 @@ def collect_hundred_matches():
             summary = extract_match_summary(
                 payload,
                 match_id=match_id,
-                source_competition=None,
+                source_competition="The Hundred",
                 allowed_leagues=allowed_leagues,
             )
             if summary is None or summary.get("format") != "THE_HUNDRED":
