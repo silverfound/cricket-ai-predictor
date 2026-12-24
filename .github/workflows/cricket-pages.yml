@@ -3,11 +3,6 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [main]
-  push:
-    branches: [main, migration/github-actions-only]
-  workflow_run:
-    workflows: ["Checkpoint scenario model training"]
-    types: [completed]
 permissions:
   contents: read
   actions: read
@@ -42,7 +37,7 @@ jobs:
           test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
   build-and-upload:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    if: github.event_name == 'workflow_dispatch'
     needs: validate
     runs-on: ubuntu-latest
     steps:
@@ -67,37 +62,28 @@ jobs:
           key: match-context-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             match-context-
-      - name: Download latest separately trained checkpoint model
+      - name: Download the installed checkpoint model (no retraining)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
-            RUN_ID="${{ github.event.workflow_run.id }}"
-          else
-            RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "main")) | first.id')"
-            if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-              RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=schedule&status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first.id')"
-            fi
-            if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-              RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-research.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs | map(select(.conclusion == "success" and .head_branch == "feature/checkpoint-scenario-engine")) | first.id')"
-            fi
-          fi
-          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-            echo "No successful independent checkpoint-model training artifact is available; refusing to publish an incomplete snapshot."
-            exit 1
-          fi
           mkdir -p /tmp/checkpoint-runtime
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
-          test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
-          test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
-          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+          if gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+              --pattern "checkpoint_scenario_candidate.joblib" --dir /tmp/checkpoint-runtime --clobber \\
+            && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+              --pattern "checkpoint_scenario_report.json" --dir /tmp/checkpoint-runtime --clobber \\
+            && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+              --pattern "checkpoint_scenario_browser.json.gz" --dir /tmp/checkpoint-runtime --clobber; then
+            gzip -dc /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz \\
+              > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+            test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
+            test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
             test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
-          fi
-          if [ -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json ]; then
-            echo "BROWSER_MODEL_AVAILABLE=true" >> "$GITHUB_ENV"
+            echo "CHECKPOINT_MODEL_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib" >> "$GITHUB_ENV"
+            echo "CHECKPOINT_REPORT_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_report.json" >> "$GITHUB_ENV"
+            echo "Installed trained checkpoint model loaded; training will not run during refresh."
           else
-            echo "BROWSER_MODEL_AVAILABLE=false" >> "$GITHUB_ENV"
-            echo "Browser-safe checkpoint model not yet present in this historical artifact; keeping the current app unchanged."
+            rm -f /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib /tmp/checkpoint-runtime/checkpoint_scenario_report.json /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+            echo "No installed checkpoint model release yet; preserving the existing production predictions for this refresh."
           fi
 
       - name: Fetch all allowed provider pages and compute prediction snapshots
@@ -105,8 +91,6 @@ jobs:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           CRICKETDATA_API_KEY: ${{ secrets.CRICKETDATA_API_KEY }}
           SECONDARY_API_KEY: ${{ secrets.SECONDARY_API_KEY }}
-          CHECKPOINT_MODEL_PATH: /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
-          CHECKPOINT_REPORT_PATH: /tmp/checkpoint-runtime/checkpoint_scenario_report.json
         run: python scripts/update_matches.py
       - name: Build optional match context (weather and explicit provider fields)
         run: python scripts/enrich_match_context.py
@@ -139,7 +123,7 @@ jobs:
         with:
           path: _site
   deploy:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     needs: build-and-upload
     runs-on: ubuntu-latest
     environment:

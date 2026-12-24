@@ -10,6 +10,7 @@ class CheckpointScenarioDataTests(unittest.TestCase):
     def test_fixed_checkpoint_sets_are_exact(self):
         self.assertEqual(CHECKPOINTS["T20I"], (6, 10, 15, 20))
         self.assertEqual(CHECKPOINTS["T20_LEAGUE"], (6, 10, 15, 20))
+        self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (5, 10, 15, 20))
         self.assertEqual(CHECKPOINTS["ODI"], (10, 20, 30, 40, 50))
 
     def test_terminal_chase_checkpoint_is_result_not_probability(self):
@@ -74,6 +75,128 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(prepared.loc[0, "checkpoint"], 6)
         self.assertEqual(prepared.loc[0, "batting_team"], "Perth Scorchers")
         self.assertEqual(prepared.loc[0, "batting_recent_runs_10"], -1.0)
+
+    def test_hundred_uses_five_ball_sets_for_match_rates(self):
+        from scripts.cricsheet_features import _team_match_stats
+        match = {
+            "balls_per_over": 5,
+            "innings": [{
+                "batting_team": "Batters", "bowling_team": "Bowlers",
+                "runs": 50, "legal_balls": 30, "wickets": 2,
+                "bowler_runs_conceded": 50, "bowler_legal_balls": 30,
+                "bowler_wickets": 2, "bowler_dots": 10, "bowler_boundaries": 4,
+                "partnerships": [{"runs": 50, "legal_balls": 30}],
+                "extras_by_type": {"wides": 0, "noballs": 0, "byes": 0, "legbyes": 0, "penalty": 0},
+                "batters": {}, "bowlers": {},
+                "phases": {"powerplay": {"runs": 20, "legal_balls": 10, "wickets": 0},
+                           "middle": {"runs": 20, "legal_balls": 15, "wickets": 1},
+                           "death": {"runs": 10, "legal_balls": 5, "wickets": 1}}
+            }]
+        }
+        batting = _team_match_stats(match, "Batters")
+        self.assertAlmostEqual(batting["run_rate"], 50 / 6)
+        bowling = _team_match_stats(match, "Bowlers")
+        self.assertAlmostEqual(bowling["bowling_economy"], 50 / 6)
+
+    def test_delivery_parser_preserves_batter_and_bowler_milestone_stats(self):
+        from scripts.cricsheet_features import extract_innings_summary
+        innings = {"team": "Batting", "overs": [{"over": 0, "deliveries": [
+            {"batter": "Star Batter", "bowler": "Strike Bowler",
+             "runs": {"batter": 100, "total": 100, "extras": 0}, "extras": {}},
+            {"batter": "Star Batter", "bowler": "Strike Bowler",
+             "runs": {"batter": 0, "total": 0, "extras": 0}, "extras": {},
+             "wickets": [{"kind": "bowled", "player_out": "Star Batter"}]},
+            {"batter": "Other Batter", "bowler": "Strike Bowler",
+             "runs": {"batter": 0, "total": 0, "extras": 0}, "extras": {},
+             "wickets": [{"kind": "caught", "player_out": "Other Batter"}]},
+            {"batter": "Third Batter", "bowler": "Strike Bowler",
+             "runs": {"batter": 0, "total": 0, "extras": 0}, "extras": {},
+             "wickets": [{"kind": "lbw", "player_out": "Third Batter"}]},
+        ]}]}
+        summary = extract_innings_summary(innings, "T20I", 6)
+        self.assertEqual(summary["batters"]["Star Batter"]["runs"], 100)
+        self.assertEqual(summary["bowlers"]["Strike Bowler"]["wickets"], 3)
+
+    def test_hundred_phase_boundaries_follow_five_ball_sets(self):
+        from scripts.cricsheet_features import _phase
+        self.assertEqual(_phase(4, "THE_HUNDRED"), "powerplay")
+        self.assertEqual(_phase(5, "THE_HUNDRED"), "middle")
+        self.assertEqual(_phase(14, "THE_HUNDRED"), "middle")
+        self.assertEqual(_phase(15, "THE_HUNDRED"), "death")
+
+    def test_time_windows_are_strictly_pre_match_and_separate(self):
+        from scripts.cricsheet_features import _time_window_features
+        rows = [
+            {"date": "2020-07-01", "win": 1, "run_rate": 7.0},
+            {"date": "2022-07-01", "win": 0, "run_rate": 5.0},
+            {"date": "2023-07-01", "win": 1, "run_rate": 8.0},
+            {"date": "2024-07-01", "win": 0, "run_rate": 6.0},
+            {"date": "2024-09-15", "win": 1, "run_rate": 7.0},
+            {"date": "2025-02-01", "win": 0, "run_rate": 5.0},
+            {"date": "2025-05-01", "win": 1, "run_rate": 9.0},
+        ]
+        features = _time_window_features("team", rows, "2025-06-01")
+        self.assertEqual(features["team_matches_3m"], 1)
+        self.assertEqual(features["team_matches_6m"], 2)
+        self.assertEqual(features["team_matches_9m"], 3)
+        self.assertEqual(features["team_matches_12m"], 4)
+        self.assertEqual(features["team_matches_2y"], 5)
+        self.assertEqual(features["team_matches_3y"], 6)
+        self.assertEqual(features["team_matches_5y"], 7)
+        self.assertEqual(features["team_win_3m"], 1.0)
+        self.assertEqual(features["team_run_rate_3m"], 9.0)
+
+    def test_hundred_match_format_is_separate_and_uses_five_ball_sets(self):
+        from scripts.cricsheet_features import extract_match_summary, _team_match_stats
+        innings = []
+        for team in ("London Spirit", "Oval Invincibles"):
+            overs = []
+            for over_number in range(20):
+                overs.append({"over": over_number, "deliveries": [
+                    {"batter": "Batter", "bowler": "Bowler",
+                     "runs": {"batter": 1, "total": 1, "extras": 0}, "extras": {}}
+                    for _ in range(5)
+                ]})
+            innings.append({"team": team, "overs": overs})
+        payload = {
+            "info": {
+                "match_type": "T20", "team_type": "club", "gender": "male",
+                "teams": ["London Spirit", "Oval Invincibles"], "dates": ["2025-08-01"],
+                "event": {"name": "The Hundred"}, "venue": "Lord's",
+                "balls_per_over": 5, "outcome": {"winner": "London Spirit"},
+                "toss": {"winner": "London Spirit", "decision": "bat"}
+            },
+            "innings": innings
+        }
+        summary = extract_match_summary(payload, "hundred-test", "The Hundred", ())
+        self.assertEqual(summary["format"], "THE_HUNDRED")
+        self.assertEqual(summary["balls_per_over"], 5)
+        self.assertEqual(summary["competition"], "The Hundred")
+        stats = _team_match_stats(summary, "London Spirit")
+        self.assertAlmostEqual(stats["run_rate"], 5.0)
+        snapshots, _, _, final_balls = _raw_innings_snapshots(innings[0], "THE_HUNDRED", 5)
+        self.assertEqual(tuple(snapshots), (5, 10, 15, 20))
+        self.assertEqual([snapshots[x]["legal_balls"] for x in snapshots], [25, 50, 75, 100])
+        self.assertEqual(final_balls, 100)
+        self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (5, 10, 15, 20))
+
+    def test_mens_and_womens_elo_histories_are_isolated(self):
+        from scripts.cricsheet_features import build_chronological_training_rows
+        common = {
+            "teams": ["Same Team A", "Same Team B"], "format": "T20I",
+            "competition": "International T20", "venue": "Ground", "innings": [],
+            "toss_winner": "", "toss_decision": "",
+        }
+        matches = [
+            {**common, "match_id": "men-1", "date": "2025-01-01",
+             "gender": "male", "winner": "Same Team A"},
+            {**common, "match_id": "women-1", "date": "2025-01-02",
+             "gender": "female", "winner": "Same Team B"},
+        ]
+        rows = build_chronological_training_rows(matches)
+        female = next(row for row in rows if row["gender"] == "female")
+        self.assertEqual(female["team1_elo"], 1500.0)
+        self.assertEqual(female["team2_elo"], 1500.0)
 
     def test_elo_probability_is_separate_and_directionally_correct(self):
         frame = pd.DataFrame([

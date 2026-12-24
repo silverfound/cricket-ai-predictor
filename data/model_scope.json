@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Model-only scope. This file does not create or alter live fixtures, teams, leagues, or providers.",
+  "description": "Model-only scope. Cricsheet historical sources include men's and women's competitions; format and gender remain separate in all model histories.",
   "formats": {
     "odi": {
       "label": "International ODI",
@@ -13,6 +13,14 @@
       "source_archive": "t20s_json.zip",
       "team_type": "international",
       "match_type": "T20"
+    },
+    "the_hundred": {
+      "label": "The Hundred (100-ball)",
+      "source_archive": "hnd_json.zip",
+      "team_type": "club",
+      "match_type": "T20",
+      "balls_per_over": 5,
+      "regulation_sets": 20
     },
     "t20_leagues": {
       "label": "Existing T20 leagues only",
@@ -32,7 +40,14 @@
     "Nepal Premier League": "npl_json.zip",
     "Pakistan Super League": "psl_json.zip",
     "SA20": "sat_json.zip",
-    "Women's Premier League": "wpl_json.zip"
+    "Women's Premier League": "wpl_json.zip",
+    "T20 Blaze": "blz_female_json.zip",
+    "Charlotte Edwards Cup": "cec_female_json.zip",
+    "FairBreak Invitational Tournament": "frb_female_json.zip",
+    "Women's Super Smash": "ssm_female_json.zip",
+    "Women's T20 Blast": "wtb_female_json.zip",
+    "Women's T20 Challenge": "wtc_female_json.zip",
+    "Women's Cricket Super League": "wsl_female_json.zip"
   },
   "observed_current_t20_competitions_without_verified_cricsheet_archive": [
     "Oman D20 League",
@@ -45,7 +60,6 @@
     "Test",
     "Domestic ODI / List A",
     "T10",
-    "The Hundred",
     "unknown or unverified competition types"
   ]
 }

@@ -38,6 +38,12 @@ def _phase(over_number, match_format):
         if over_number < 40:
             return "middle"
         return "death"
+    if match_format == "THE_HUNDRED":
+        if over_number < 5:
+            return "powerplay"
+        if over_number < 15:
+            return "middle"
+        return "death"
     if over_number < 6:
         return "powerplay"
     if over_number < 15:
@@ -189,6 +195,8 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
         model_format = "ODI"
     elif raw_format in {"T20", "IT20"} and team_type == "international":
         model_format = "T20I"
+    elif team_type == "club" and competition.casefold() == "the hundred" and raw_format in {"T20", "100", "HUNDRED"}:
+        model_format = "THE_HUNDRED"
     elif raw_format == "T20" and team_type == "club":
         allowed = {str(name).strip().casefold() for name in allowed_leagues}
         if not competition or competition.casefold() not in allowed:
@@ -214,7 +222,7 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
     for raw_innings in payload.get("innings") or []:
         if raw_innings.get("super_over"):
             continue
-        summary = extract_innings_summary(raw_innings, "ODI" if model_format == "ODI" else "T20", balls_per_over)
+        summary = extract_innings_summary(raw_innings, model_format, balls_per_over)
         summary["bowling_team"] = next((team for team in teams if team != summary["batting_team"]), "")
         innings.append(summary)
     if not innings:
@@ -245,6 +253,7 @@ def extract_match_summary(payload, match_id="", source_competition=None, allowed
         "venue_raw": venue_raw,
         "city": str(info.get("city") or ""),
         "season": str(info.get("season") or ""),
+        "balls_per_over": balls_per_over,
         "toss_winner": toss_winner,
         "toss_decision": str(toss.get("decision") or ""),
         "players": info.get("players") or {},
@@ -268,15 +277,16 @@ def _team_match_stats(match, team):
         for innings in batting
         for partnership in innings.get("partnerships", [])
     ]
+    balls_per_over = max(1, int(match.get("balls_per_over") or 6))
     partnership_run_rates = [
-        partnership["runs"] / (partnership["legal_balls"] / 6)
+        partnership["runs"] / (partnership["legal_balls"] / balls_per_over)
         for partnership in partnerships if partnership.get("legal_balls", 0) > 0
     ]
     extras_by_type = {
         key: sum(innings["extras_by_type"].get(key, 0) for innings in bowling)
         for key in ("wides", "noballs", "byes", "legbyes", "penalty")
     }
-    bowling_overs = bowl_balls / 6 if bowl_balls else 0
+    bowling_overs = bowl_balls / balls_per_over if bowl_balls else 0
 
     player_batters = {}
     for innings in batting:
@@ -308,15 +318,15 @@ def _team_match_stats(match, team):
         for player in player_batters.values() if player["balls"] >= 5
     ]
     bowler_economies = [
-        player["runs_conceded"] / (player["legal_balls"] / 6)
-        for player in player_bowlers.values() if player["legal_balls"] >= 12
+        player["runs_conceded"] / (player["legal_balls"] / balls_per_over)
+        for player in player_bowlers.values() if player["legal_balls"] >= 2 * balls_per_over
     ]
     result = {
         "runs": bat_runs,
         "legal_balls": bat_balls,
         "wickets_lost": wickets_lost,
-        "run_rate": bat_runs / (bat_balls / 6) if bat_balls else None,
-        "bowling_economy": bowl_runs / (bowl_balls / 6) if bowl_balls else None,
+        "run_rate": bat_runs / (bat_balls / balls_per_over) if bat_balls else None,
+        "bowling_economy": bowl_runs / (bowl_balls / balls_per_over) if bowl_balls else None,
         "bowling_wickets": bowl_wickets,
         "bowling_dot_rate": bowl_dots / bowl_balls if bowl_balls else None,
         "bowling_boundary_rate": bowl_boundaries / bowl_balls if bowl_balls else None,
@@ -363,7 +373,7 @@ def _team_match_stats(match, team):
         phase_rows = [inn["phases"][phase] for inn in batting]
         phase_runs = sum(x["runs"] for x in phase_rows)
         phase_balls = sum(x["legal_balls"] for x in phase_rows)
-        result[f"{phase}_run_rate"] = phase_runs / (phase_balls / 6) if phase_balls else None
+        result[f"{phase}_run_rate"] = phase_runs / (phase_balls / balls_per_over) if phase_balls else None
         result[f"{phase}_wickets"] = sum(x["wickets"] for x in phase_rows)
     return result
 
@@ -423,6 +433,32 @@ def _recency_features(prefix, rows, current_date):
     }
 
 
+
+def _time_window_features(prefix, rows, current_date):
+    """Separate recent form from long-run record using strictly pre-match dates."""
+    current = date.fromisoformat(current_date)
+    windows = (("3m", 90), ("6m", 180), ("9m", 270), ("12m", 365), ("2y", 730), ("3y", 1095), ("5y", 1825))
+    result = {}
+    metrics = ("win", "run_rate", "bowling_economy", "bowling_wickets",
+               "death_run_rate", "wickets_lost")
+    dated = [(row, date.fromisoformat(row["date"])) for row in rows if row.get("date")]
+    for label, days in windows:
+        selected = [row for row, row_date in dated if 0 < (current - row_date).days <= days]
+        result[f"{prefix}_matches_{label}"] = len(selected)
+        for metric in metrics:
+            result[f"{prefix}_{metric}_{label}"] = _avg(selected, metric)
+    return result
+
+
+def _window_average(rows, field, current_date, days):
+    current = date.fromisoformat(current_date)
+    selected = [
+        row for row in rows
+        if row.get("date") and 0 < (current - date.fromisoformat(row["date"])).days <= days
+    ]
+    return _avg(selected, field)
+
+
 def build_chronological_training_rows(matches, k_factor=24.0):
     """Create pre-match features; matches on the same date cannot leak results."""
     by_date = defaultdict(list)
@@ -434,6 +470,7 @@ def build_chronological_training_rows(matches, k_factor=24.0):
     competition_history = defaultdict(list)
     venue_history = defaultdict(list)
     venue_team_history = defaultdict(list)
+    scoring_environment = defaultdict(list)
     head_to_head = defaultdict(list)
     ratings = defaultdict(lambda: 1500.0)
     output = []
@@ -490,6 +527,17 @@ def build_chronological_training_rows(matches, k_factor=24.0):
             row.update(_history_features("team2", history2))
             row.update(_history_features("team1_comp", comp_rows1))
             row.update(_history_features("team2_comp", comp_rows2))
+            row.update(_time_window_features("team1", history1, match_date))
+            row.update(_time_window_features("team2", history2, match_date))
+            row.update(_time_window_features("team1_comp", comp_rows1, match_date))
+            row.update(_time_window_features("team2_comp", comp_rows2, match_date))
+            comp_environment = scoring_environment[(*scope, match.get("competition", ""))]
+            format_environment = scoring_environment[(*scope, "__ALL_COMPETITIONS__")]
+            for label, days in (("3m", 90), ("6m", 180), ("9m", 270), ("12m", 365), ("2y", 730), ("3y", 1095), ("5y", 1825)):
+                row[f"competition_scoring_runs_{label}"] = _window_average(comp_environment, "first_innings_runs", match_date, days)
+                row[f"competition_scoring_rate_{label}"] = _window_average(comp_environment, "first_innings_runs_per_100_balls", match_date, days)
+                row[f"format_scoring_runs_{label}"] = _window_average(format_environment, "first_innings_runs", match_date, days)
+                row[f"format_scoring_rate_{label}"] = _window_average(format_environment, "first_innings_runs_per_100_balls", match_date, days)
             row.update(_recency_features("team1", history1, match_date))
             row.update(_recency_features("team2", history2, match_date))
             row["target_team1_win"] = actual
@@ -535,6 +583,16 @@ def build_chronological_training_rows(matches, k_factor=24.0):
             })
             venue_team_history[(*venue_key, key1)].append({"win": actual})
             venue_team_history[(*venue_key, key2)].append({"win": 1 - actual})
+            first_balls = int(venue_innings.get("legal_balls") or 0)
+            environment_record = {
+                "date": match["date"],
+                "first_innings_runs": venue_innings.get("runs"),
+                "first_innings_runs_per_100_balls": (
+                    float(venue_innings.get("runs") or 0) * 100.0 / first_balls if first_balls else None
+                ),
+            }
+            scoring_environment[(*scope, match.get("competition", ""))].append(environment_record)
+            scoring_environment[(*scope, "__ALL_COMPETITIONS__")].append(environment_record)
             expected2 = 1.0 - p1
             daily_elo_delta[(*scope, key1)] += k_factor * (actual - p1)
             daily_elo_delta[(*scope, key2)] += k_factor * ((1 - actual) - expected2)

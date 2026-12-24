@@ -2,21 +2,10 @@ name: Checkpoint scenario model training
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 4 1 * *"
-  push:
-    branches: [main]
-    paths:
-      - "data/model_scope.json"
-      - "scripts/download_cricsheet_training_data.py"
-      - "scripts/checkpoint_scenario_data.py"
-      - "scripts/train_checkpoint_scenarios.py"
-      - "scripts/export_checkpoint_browser_model.py"
-      - "tests/test_checkpoint_scenarios.py"
 
 concurrency:
-  group: advanced-model-research-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: cricket-pages-refresh
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -43,6 +32,7 @@ jobs:
       - name: Test checkpoint extraction, profiles, and runtime inference
         run: |
           python -m py_compile scripts/export_checkpoint_browser_model.py
+          node --check script.js
           node tests/test_checkpoint_browser_runtime.js
           python -m unittest discover -s tests -p 'test_checkpoint_scenarios.py' -v
           python -m unittest discover -s tests -p 'test_checkpoint_runtime.py' -v
@@ -53,7 +43,7 @@ jobs:
           path: /tmp/cricsheet-cache
           key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v1
           restore-keys: |
-            cricsheet-${{ hashFiles('data/model_scope.json') }}-
+            cricsheet-
 
       - name: Download only in-scope Cricsheet history
         run: |
@@ -79,6 +69,7 @@ jobs:
           python scripts/export_checkpoint_browser_model.py \
             --input /tmp/checkpoint_states.json \
             --research-artifact /tmp/checkpoint_scenario_candidate.joblib \
+            --coverage /tmp/checkpoint_coverage.json \
             --output /tmp/checkpoint_scenario_browser.json
           test -s /tmp/checkpoint_scenario_browser.json
 
