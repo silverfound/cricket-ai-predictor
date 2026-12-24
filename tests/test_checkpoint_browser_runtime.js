@@ -83,6 +83,18 @@ assert.equal(newGroundFallback.scenario_sample_matches, 12);
 const debutTeamFallback = runtime.predictInningsScore(projectionBundle, {...state, venue:'New Ground', batting_team:'Debut Team', bowling_team:'D'});
 assert.equal(debutTeamFallback.scenario_source, 'bowling_team_across_venues');
 assert.equal(debutTeamFallback.scenario_sample_matches, 25);
+const groundFirstBundle = {...projectionBundle, inference_profiles: {
+  ...projectionBundle.inference_profiles,
+  venue_batting_bowling_scenarios: {
+    ...projectionBundle.inference_profiles.venue_batting_bowling_scenarios,
+    'venue:ODI|male|Ground|1|30': { sample_matches: 5, score_q20: 180, score_q50: 190, score_q80: 205 }
+  }
+}};
+const groundHistoryBeatsCrossVenueMatchup = runtime.predictInningsScore(
+  groundFirstBundle, {...state, bowling_team:'D'}
+);
+assert.equal(groundHistoryBeatsCrossVenueMatchup.scenario_source, 'venue_across_teams');
+assert.equal(groundHistoryBeatsCrossVenueMatchup.scenario_sample_matches, 5);
 const noHistoryFallback = runtime.predictInningsScore(projectionBundle, {...state, venue:'Unknown Ground', batting_team:'New Team', bowling_team:'New Opponent'});
 assert.equal(noHistoryFallback.scenario_source, 'model_only_no_matching_history');
 assert.ok(Number.isFinite(noHistoryFallback.predicted_runs));
