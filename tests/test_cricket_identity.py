@@ -47,7 +47,8 @@ class CricketIdentityTests(unittest.TestCase):
     def test_known_ground_aliases_resolve_to_canonical_ground(self):
         for label, expected in (("MCG", "Melbourne Cricket Ground"),
                                 ("Optus Stadium", "Perth Stadium"),
-                                ("Brisbane Cricket Ground", "The Gabba")):
+                                ("Brisbane Cricket Ground", "The Gabba"),
+                                ("Barabati Stadium, Cuttack", "Barabati Stadium")):
             with self.subTest(label=label):
                 name, status = resolve_ground_name(label)
                 self.assertEqual(name, expected)
