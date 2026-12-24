@@ -2263,11 +2263,16 @@ function isCheckpointInternationalTeam(value) {
     return CHECKPOINT_INTERNATIONAL_TEAM_NAMES.has(normalized);
 }
 
+function checkpointVenueLabel(value) {
+    if (value && typeof value === 'object') return String(value.name || value.venue_name || value.ground_name || value.title || value.short_name || '').trim();
+    return String(value || '').trim();
+}
+
 function checkpointManualScope(match, matchType, competitionTitle, payload, team1, team2) {
-    const venueValue = payload?.venue || match?.venue?.name || match?.venue?.venue ||
-        (typeof match?.venue === 'string' ? match.venue : '') ||
-        match?.ground?.name || match?.ground || match?.ground_name || match?.venue_name ||
-        match?.stadium?.name || match?.stadium || match?.stadium_name || '';
+    const venueValue = checkpointVenueLabel(payload?.venue) || checkpointVenueLabel(match?.venue?.name) || checkpointVenueLabel(match?.venue?.venue) ||
+        (typeof match?.venue === 'string' ? checkpointVenueLabel(match.venue) : '') ||
+        checkpointVenueLabel(match?.ground) || checkpointVenueLabel(match?.ground_name) || checkpointVenueLabel(match?.venue_name) ||
+        checkpointVenueLabel(match?.stadium) || checkpointVenueLabel(match?.stadium_name) || '';
     const rawType = String(payload?.format || match?.format_str || match?.match_type ||
         match?.format || match?.match_format || matchType || '').toLowerCase();
     const rawCompetition = String(payload?.competition || competitionTitle ||
@@ -2359,12 +2364,12 @@ function checkpointManualScope(match, matchType, competitionTitle, payload, team
     };
 }
 function checkpointManualStorageKey(matchId) { return 'checkpoint_manual_score_v1:' + String(matchId || 'unknown'); }
-async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWinner, tossDecision, panelId) {
+async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWinner, tossDecision, panelId, liveState = null) {
     const output = document.getElementById('automatic-innings-forecast-results');
     if (!output) return;
     const targetInput = document.getElementById('forecast-chase-target');
     const chaseTarget = Number(targetInput?.value || 0);
-    const requestKey = [context.matchId, firstBattingTeam, tossWinner, tossDecision, chaseTarget].join('|');
+    const requestKey = [context.matchId, firstBattingTeam, tossWinner, tossDecision, chaseTarget, liveState ? JSON.stringify(liveState) : 'pregame'].join('|');
     if (output.dataset.requestKey === requestKey && output.dataset.loaded === 'true') return;
     output.dataset.requestKey = requestKey;
     output.dataset.loaded = 'false';
@@ -2378,32 +2383,56 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
         const bundle = await window.__checkpointBrowserModelPromise;
         if (!bundle.innings_score_projection) throw new Error('Both-innings score projection model is not published yet');
         const checkpoints = context.fmt === 'ODI' ? [10,20,30,40,50] : (context.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
-        const venue = String(context.venue || context.match?.venue?.name || context.match?.venue || context.match?.ground?.name || context.match?.ground_name || '').trim();
+        const rawVenue = String(context.venue || context.match?.venue?.name || context.match?.venue || context.match?.ground?.name || context.match?.ground_name || '').trim();
+        if (!window.__checkpointGroundRegistryPromise) {
+            window.__checkpointGroundRegistryPromise = fetch('data/grounds.json', { cache: 'force-cache' })
+                .then(response => response.ok ? response.json() : null)
+                .then(data => Array.isArray(data?.grounds) ? data.grounds : [])
+                .catch(() => []);
+        }
+        const groundRegistry = await window.__checkpointGroundRegistryPromise;
+        const venue = window.CatBoostJsonRuntime.normalizeVenueName(rawVenue, groundRegistry) || rawVenue;
         const season = String(context.match?.season || (context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear()));
         const canonical = value => typeof canonicalCricketTeamName === 'function' ? (canonicalCricketTeamName(value) || value) : value;
         const first = canonical(firstBattingTeam);
         const secondRaw = firstBattingTeam === context.team1 ? context.team2 : context.team1;
         const second = canonical(secondRaw), toss = canonical(tossWinner);
         const base = { fmt: context.fmt, gender: context.gender, competition: context.competition, venue, season, toss_decision: tossDecision, toss_winner: toss };
-        const firstRows = checkpoints.map(checkpoint => {
-            const p = window.CatBoostJsonRuntime.predictInningsScore(bundle, { ...base, batting_team: first, bowling_team: second, innings: 1, checkpoint, runs: 0, wickets: 0, target: 0 });
-            return { checkpoint, runs: Math.round(p.predicted_runs), scenarioSamples: p.scenario_sample_matches || 0, scenarioSource: p.scenario_source || 'model_only_sparse_scenario' };
-        });
-        let secondRows = null;
-        if (Number.isInteger(chaseTarget) && chaseTarget > 0) {
-            secondRows = checkpoints.map(checkpoint => {
-                const p = window.CatBoostJsonRuntime.predictInningsScore(bundle, { ...base, batting_team: second, bowling_team: first, innings: 2, checkpoint, runs: 0, wickets: 0, target: chaseTarget });
-                return { checkpoint, runs: Math.min(chaseTarget, Math.round(p.predicted_runs)), scenarioSamples: p.scenario_sample_matches || 0, scenarioSource: p.scenario_source || 'model_only_sparse_scenario' };
+        const makeRows = (innings, batting, bowling, target) => {
+            const state = liveState && Number(liveState.innings) === innings ? liveState : null;
+            let floor = state ? Number(state.runs || 0) : 0;
+            return checkpoints.map(checkpoint => {
+                if (state && checkpoint < Number(state.checkpoint)) {
+                    return { checkpoint, runs: null, status: 'passed', scenarioSamples: 0, scenarioSource: 'completed_checkpoint' };
+                }
+                if (state && checkpoint === Number(state.checkpoint)) {
+                    floor = Math.max(floor, Number(state.runs || 0));
+                    return { checkpoint, runs: floor, status: 'actual', scenarioSamples: 0, scenarioSource: 'manual_actual_score' };
+                }
+                const current = state || { checkpoint: 0, runs: 0, wickets: 0 };
+                const p = window.CatBoostJsonRuntime.predictInningsScore(bundle, {
+                    ...base, batting_team: batting, bowling_team: bowling, innings,
+                    checkpoint: Number(current.checkpoint || 0), target_checkpoint: checkpoint,
+                    runs: Number(current.runs || 0), wickets: Number(current.wickets || 0),
+                    target: innings === 2 ? target : 0
+                });
+                floor = Math.max(floor, Math.round(p.predicted_runs));
+                return { checkpoint, runs: floor, status: 'forecast',
+                    scenarioSamples: p.scenario_sample_matches || 0,
+                    scenarioSource: p.scenario_source || 'model_only_sparse_scenario' };
             });
-        }
+        };
+        const firstRows = makeRows(1, first, second, 0);
+        const secondRows = Number.isInteger(chaseTarget) && chaseTarget > 0
+            ? makeRows(2, second, first, chaseTarget) : null;
         if (output.dataset.requestKey !== requestKey) return;
         const checkpointUnit = context.fmt === 'THE_HUNDRED' ? 'balls' : 'overs';
         const renderRows = rows => '<div style="display:grid;grid-template-columns:repeat(' + (context.fmt === 'ODI' ? '5' : '4') + ',minmax(0,1fr));gap:5px;">' +
-            rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + (context.fmt === 'THE_HUNDRED' ? row.checkpoint * 5 : row.checkpoint) + ' ' + checkpointUnit + '</small><br><b style="font-size:16px;color:#00ffcc;">' + row.runs + '</b><small style="display:block;color:#94a3b8;">runs</small><small style="display:block;color:#94a3b8;">hist. ' + row.scenarioSamples + '</small><small style="display:block;color:#64748b;font-size:8px;">' + escapeScenarioText(row.scenarioSource.replace(/_/g, ' ')) + '</small></div>').join('') + '</div>';
+            rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + (context.fmt === 'THE_HUNDRED' ? row.checkpoint * 5 : row.checkpoint) + ' ' + checkpointUnit + '</small><br><b style="font-size:16px;color:#00ffcc;">' + (row.runs == null ? '—' : row.runs) + '</b><small style="display:block;color:#94a3b8;">' + (row.status === 'actual' ? 'actual' : row.status === 'passed' ? 'passed' : 'forecast') + '</small><small style="display:block;color:#94a3b8;">hist. ' + row.scenarioSamples + '</small><small style="display:block;color:#64748b;font-size:8px;">' + escapeScenarioText(row.scenarioSource.replace(/_/g, ' ')) + '</small></div>').join('') + '</div>';
         output.innerHTML = '<b style="display:block;color:#7dd3fc;margin-bottom:5px;">1st innings — ' + escapeScenarioText(firstBattingTeam) + '</b>' + renderRows(firstRows) +
             '<b style="display:block;color:#7dd3fc;margin:10px 0 5px;">2nd innings — ' + escapeScenarioText(secondRaw) + '</b>' +
             (secondRows ? renderRows(secondRows) : '<small style="color:#fbbf24;">Pehli innings mukammal hone ke baad target enter karein; phir chase ke automatic score estimates aa jayenge.</small>') +
-            '<small style="display:block;margin-top:7px;color:#94a3b8;">Dono innings ke estimates ground + batting team + bowling opponent ke historical scenarios, tournament, toss aur Elo par based hain. Live API scores model input nahi hain; manual score entry alag rahegi.</small>';
+            '<small style="display:block;margin-top:7px;color:#94a3b8;">Ground identity: ' + escapeScenarioText(venue) + '. Dono innings ke estimates ground + batting team + bowling opponent ke historical scenarios, tournament, toss aur Elo par based hain. Har manual checkpoint par current runs/wickets se remaining innings forecast dobara calculate hota hai. Live API score model input nahi hai.</small>';
         output.dataset.loaded = 'true';
     } catch (error) {
         console.error('Automatic innings score forecast unavailable', error);
@@ -2563,7 +2592,16 @@ async function runManualCheckpointPrediction() {
                 .then(model => { if (model.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser model version mismatch'); return model; });
         }
         const bundle = await window.__checkpointBrowserModelPromise;
-        const venue = String(context.match?.venue?.name || context.match?.venue || '').split(',')[0].trim();
+        const rawVenue = checkpointVenueLabel(context.venue || context.match?.venue?.name || context.match?.venue ||
+            context.match?.ground?.name || context.match?.ground || context.match?.ground_name || context.match?.venue_name);
+        if (!window.__checkpointGroundRegistryPromise) {
+            window.__checkpointGroundRegistryPromise = fetch('data/grounds.json', { cache: 'force-cache' })
+                .then(response => response.ok ? response.json() : null)
+                .then(data => Array.isArray(data?.grounds) ? data.grounds : [])
+                .catch(() => []);
+        }
+        const groundRegistry = await window.__checkpointGroundRegistryPromise;
+        const venue = window.CatBoostJsonRuntime.normalizeVenueName(rawVenue, groundRegistry) || rawVenue;
         const season = String(context.match?.season || (context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear()));
         const bowlingTeam = battingTeam === context.team1 ? context.team2 : context.team1;
         const canonical = value => typeof canonicalCricketTeamName === 'function' ? (canonicalCricketTeamName(value) || value) : value;
@@ -2585,7 +2623,14 @@ async function runManualCheckpointPrediction() {
         const exactProfiles = [history.batting, history.bowling, history.venue].every(x => x?._profile_source === 'team/opponent/venue');
         const confidence = samples.some(x => x < 8) ? 'Limited' : (exactProfiles && samples.every(x => x >= 30) ? 'Strong' : 'Moderate');
         const requiredRate = innings === 2 && checkpoint < totalOvers ? ((target - runs) / (totalOvers - checkpoint)).toFixed(2) : null;
-        result.innerHTML = '<div style="border:1px solid #334155;border-radius:7px;padding:9px;background:#0b1423;">' +
+        const forecastFirstBatting = tossDecision === 'bat' ? tossWinner : (tossWinner === context.team1 ? context.team2 : context.team1);
+    if (innings === 2) {
+        const forecastTarget = document.getElementById('forecast-chase-target');
+        if (forecastTarget) forecastTarget.value = String(target);
+    }
+    updateAutomaticInningsForecast(context, forecastFirstBatting, tossWinner, tossDecision,
+        'manual-checkpoint-' + String(context.matchId || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_'), manual);
+    result.innerHTML = '<div style="border:1px solid #334155;border-radius:7px;padding:9px;background:#0b1423;">' +
             '<b style="color:#7dd3fc;">New AI Model — Manual checkpoint</b>' +
             '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:8px;"><span>' + escapeScenarioText(battingTeam) +
             '<br><b style="font-size:19px;color:#00ffcc;">' + prediction.batting_team_probability.toFixed(2) + '%</b></span>' +

@@ -942,7 +942,7 @@ def train_and_evaluate(states, model_path, report_path):
         "baseline_calibrator": base_calibrator,
         "target_definition": "batting_team_won; probability is batting-side win probability at the selected innings checkpoint",
         "production_ready": False,
-        "inference_profiles": _build_inference_profiles(frame),
+        "inference_profiles": _build_inference_profiles(frame.loc[frame["date"] < pd.Timestamp("2025-01-01")]),
         "validation_summary": {
             "test_states": int(len(y_test)),
             "overall": _metrics(y_test, full_test),

@@ -1,17 +1,13 @@
-name: Install trained checkpoint model (one-time/manual)
+name: Install trained checkpoint model (manual approval only)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/install-checkpoint-model.yml"
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: "Successful training workflow run ID containing checkpoint-scenario-runtime"
+        description: "Successful isolated checkpoint training run containing checkpoint-scenario-runtime"
         required: true
         type: string
-        default: "51515368324"
+        default: "51610132151"
 
 permissions:
   actions: read
@@ -25,33 +21,64 @@ jobs:
   publish-model-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Download the already-trained model artifact
+      - name: Verify the selected successful research run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          SOURCE_RUN_ID="51515368324"
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            SOURCE_RUN_ID="${{ inputs.source_run_id }}"
-          fi
+          SOURCE_RUN_ID="${{ inputs.source_run_id }}"
           CONCLUSION="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.conclusion')"
+          SOURCE_BRANCH="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.head_branch')"
+          SOURCE_NAME="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.name')"
           if [ "$CONCLUSION" != "success" ]; then
             echo "Source training run is not successful: $CONCLUSION"
             exit 1
           fi
+          if [ "$SOURCE_BRANCH" != "fix/ground-holdout-score-evaluation" ]; then
+            echo "Refusing unexpected source branch: $SOURCE_BRANCH"
+            exit 1
+          fi
+          if [ "$SOURCE_NAME" != "Checkpoint scenario model training" ]; then
+            echo "Refusing unexpected source workflow: $SOURCE_NAME"
+            exit 1
+          fi
           mkdir -p /tmp/checkpoint-runtime
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
-          test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
-          test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
-          test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+          for file in checkpoint_scenario_candidate.joblib checkpoint_scenario_projection.joblib checkpoint_scenario_report.json checkpoint_scenario_browser.json checkpoint_ground_component_report.json; do
+            test -s "/tmp/checkpoint-runtime/$file"
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          bundle = json.loads(Path("/tmp/checkpoint-runtime/checkpoint_scenario_browser.json").read_text(encoding="utf-8"))
+          report = json.loads(Path("/tmp/checkpoint-runtime/checkpoint_ground_component_report.json").read_text(encoding="utf-8"))
+          meta = bundle.get("component_update_metadata", {})
+          assert bundle.get("model_type") == "checkpoint_scenario_browser_numeric_v1"
+          assert meta.get("full_model_retraining_performed") is False
+          assert meta.get("classifier_retrained") is False
+          assert meta.get("projection_component_trained") is True
+          assert report.get("full_model_retraining_performed") is False
+          assert report.get("classifier_retrained") is False
+          assert report.get("projection_component_trained") is True
+          assert report.get("classifier_fingerprint_before") == report.get("classifier_fingerprint_after")
+          print("FROZEN_CLASSIFIER_AND_COMPONENT_UPDATE_VERIFIED")
+          PY
           gzip -9 -c /tmp/checkpoint-runtime/checkpoint_scenario_browser.json > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz
-      - name: Publish stable model release assets
+
+      - name: Publish stable model release assets (manual dispatch only)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! gh release view checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --title "Checkpoint scenario model v1" --notes "One-time trained model package for production inference. Training is not part of the 15-minute API refresh workflow."
+            gh release create checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \
+              --title "Checkpoint scenario model v1" \
+              --notes "Isolated checkpoint model package. Training is not part of the 15-minute API refresh workflow. This release is updated only by an explicit manual dispatch."
           fi
-          gh release upload checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --clobber /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib /tmp/checkpoint-runtime/checkpoint_scenario_report.json /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz
+          gh release upload checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --clobber \
+            /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib \
+            /tmp/checkpoint-runtime/checkpoint_scenario_projection.joblib \
+            /tmp/checkpoint-runtime/checkpoint_scenario_report.json \
+            /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz \
+            /tmp/checkpoint-runtime/checkpoint_ground_component_report.json
           gh release view checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'

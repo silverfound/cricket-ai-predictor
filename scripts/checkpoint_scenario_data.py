@@ -13,15 +13,23 @@ from pathlib import Path
 try:
     from scripts.download_cricsheet_training_data import collect_matches, fetch_archive, load_scope
     from scripts.cricsheet_features import extract_match_summary, build_chronological_training_rows
+    from scripts.cricket_identity import resolve_ground_name
 except ModuleNotFoundError as exc:
     if exc.name != "scripts":
         raise
     from download_cricsheet_training_data import collect_matches, fetch_archive, load_scope
     from cricsheet_features import extract_match_summary, build_chronological_training_rows
+    from cricket_identity import resolve_ground_name
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINTS = {"ODI": (10, 20, 30, 40, 50), "T20I": (6, 10, 15, 20), "T20_LEAGUE": (6, 10, 15, 20), "THE_HUNDRED": (5, 10, 15, 20)}
 MAX_WICKETS = 10
+
+
+def normalize_checkpoint_venue(value):
+    """Use the same verified ground identity registry for training and live inference."""
+    canonical, _status = resolve_ground_name(value)
+    return canonical or "UNKNOWN"
 
 
 def _delivery_totals(innings, balls_per_over):
@@ -98,12 +106,9 @@ def build_checkpoint_dataset(matches):
     """Return per-checkpoint states plus team/competition coverage."""
     scope = load_scope()
     allowed = set(scope["existing_t20_leagues"])
-    sources = [
-        ("ODI International", scope["formats"]["odi"]["source_archive"], None),
-        ("T20 International", scope["formats"]["t20_international"]["source_archive"], None),
-        ("The Hundred", scope["formats"]["the_hundred"]["source_archive"], "The Hundred"),
-        *[(name, archive, name) for name, archive in scope["existing_t20_leagues"].items()],
-    ]
+    # The downloader and checkpoint builder share the same single master ZIP.
+    # Competition/gender/format filtering is performed by extract_match_summary.
+    sources = [("Cricsheet complete JSON history", scope.get("master_archive", "all_json.zip"), None)]
     match_index = {(m["match_id"], m["date"], tuple(m["teams"]), m["format"], m["competition"]): m for m in matches}
     # Reuse the existing chronological, same-day-safe team/venue history builder.
     pre_match = {
@@ -142,7 +147,7 @@ def build_checkpoint_dataset(matches):
             info = payload.get("info") or {}
             fmt = normalized["format"]
             teams = normalized["teams"]
-            venue = normalized.get("venue") or "UNKNOWN"
+            venue = normalize_checkpoint_venue(normalized.get("venue") or "UNKNOWN")
             season = str(info.get("season") or normalized["date"][:4])
             toss = info.get("toss") or {}
             toss_winner = str(normalized.get("toss_winner") or "")

@@ -13,6 +13,13 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (5, 10, 15, 20))
         self.assertEqual(CHECKPOINTS["ODI"], (10, 20, 30, 40, 50))
 
+    def test_checkpoint_training_uses_shared_ground_registry(self):
+        from scripts.checkpoint_scenario_data import normalize_checkpoint_venue
+        self.assertEqual(normalize_checkpoint_venue("St Kilda Cricket Ground"), "Junction Oval")
+        self.assertEqual(normalize_checkpoint_venue("Junction Oval, Melbourne"), "Junction Oval")
+        self.assertEqual(normalize_checkpoint_venue("R Premadasa Stadium"), "R Premadasa Stadium")
+        self.assertEqual(normalize_checkpoint_venue("New City Cricket Ground"), "New City Cricket Ground")
+
     def test_terminal_chase_checkpoint_is_result_not_probability(self):
         self.assertFalse(_is_probability_checkpoint(True, 20, 20))
         self.assertFalse(_is_probability_checkpoint(True, 50, 50))
@@ -214,6 +221,122 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(result["accuracy"], 1.0)
         self.assertIsNotNone(result["log_loss"])
         self.assertIsNotNone(result["brier_score"])
+
+
+
+    def test_scenario_replay_uses_only_exact_ground_history_and_reports_ground_mae(self):
+        from scripts.export_checkpoint_browser_model import _evaluate_scenario_forecasts, _scenario_profile_for_row
+        profiles = {"venue_batting_bowling_scenarios": {
+            "exact:T20I|male|International T20|Ground A|Team A|Team B|1|6": {
+                "sample_matches": 10, "score_q20": 45, "score_q50": 50, "score_q80": 58
+            },
+            "team_matchup:T20I|male|Team A|Team B|1|6": {
+                "sample_matches": 30, "score_q20": 60, "score_q50": 65, "score_q80": 72
+            }
+        }}
+        row = {"format": "T20I", "gender": "male", "competition": "International T20",
+               "venue": "Ground A", "batting_team": "Team A", "bowling_team": "Team B",
+               "innings": 1, "checkpoint": 6}
+        profile, source = _scenario_profile_for_row(profiles, row)
+        self.assertEqual(source, "exact_competition_venue_batting_bowling")
+        self.assertEqual(profile["score_q50"], 50)
+        rows = [{**row, "match_id": f"m{i}", "runs": 55} for i in range(5)]
+        result = _evaluate_scenario_forecasts(pd.DataFrame(rows), [40] * 5, profiles)
+        overall = result["overall"]
+        self.assertEqual(overall["test_states"], 5)
+        self.assertEqual(overall["ground_specific_states"], 5)
+        self.assertAlmostEqual(overall["model_only_mae_runs"], 15.0)
+        self.assertLess(overall["scenario_blended_mae_runs"], overall["model_only_mae_runs"])
+        self.assertIn("T20I|male|Ground A|1|6", result["by_ground_innings_checkpoint"])
+
+    def test_scenario_replay_falls_back_to_team_matchup_for_unseen_ground(self):
+        from scripts.export_checkpoint_browser_model import _scenario_profile_for_row
+        profiles = {"venue_batting_bowling_scenarios": {
+            "team_matchup:T20I|male|Team A|Team B|1|6": {
+                "sample_matches": 12, "score_q50": 62
+            }
+        }}
+        row = {"format": "T20I", "gender": "male", "competition": "International T20",
+               "venue": "Unseen Ground", "batting_team": "Team A", "bowling_team": "Team B",
+               "innings": 1, "checkpoint": 6}
+        profile, source = _scenario_profile_for_row(profiles, row)
+        self.assertEqual(source, "team_matchup_across_venues")
+        self.assertEqual(profile["sample_matches"], 12)
+
+
+    def test_dynamic_projection_training_uses_current_runs_wickets_and_future_checkpoint(self):
+        from scripts.export_checkpoint_browser_model import _projection_transition_rows, _projection_row_dict
+        base = {
+            "format": "T20I", "gender": "male", "competition": "International T20",
+            "venue": "Ground A", "batting_team": "Team A", "bowling_team": "Team B",
+            "season": "2025", "toss_decision": "bat", "innings": 1, "target": 0,
+            "match_id": "match-70-1", "date": pd.Timestamp("2025-01-01"),
+            "toss_winner_batting": 1, "overs_remaining": 14,
+            "runs_required": 0, "required_rate": 0, "batting_elo": 1500,
+            "bowling_elo": 1500,
+        }
+        rows = [
+            {**base, "checkpoint": 6, "runs": 70, "wickets": 1, "run_rate": 70 / 6},
+            {**base, "checkpoint": 10, "runs": 108, "wickets": 2, "run_rate": 10.8},
+            {**base, "match_id": "match-70-5", "checkpoint": 6, "runs": 70, "wickets": 5, "run_rate": 70 / 6},
+            {**base, "match_id": "match-70-5", "checkpoint": 10, "runs": 82, "wickets": 7, "run_rate": 8.2},
+        ]
+        transitions = _projection_transition_rows(pd.DataFrame(rows))
+        one_wicket = transitions[(transitions.match_id == "match-70-1") &
+                                 (transitions.checkpoint == 6) &
+                                 (transitions.target_checkpoint == 10)].iloc[0]
+        five_wickets = transitions[(transitions.match_id == "match-70-5") &
+                                   (transitions.checkpoint == 6) &
+                                   (transitions.target_checkpoint == 10)].iloc[0]
+        self.assertEqual(one_wicket["runs"], 70)
+        self.assertEqual(one_wicket["wickets"], 1)
+        self.assertEqual(one_wicket["remaining_runs"], 38)
+        self.assertEqual(five_wickets["wickets"], 5)
+        self.assertEqual(five_wickets["remaining_runs"], 12)
+        features = _projection_row_dict(one_wicket)
+        self.assertEqual(features["num|runs"], 70.0)
+        self.assertEqual(features["num|wickets"], 1.0)
+        self.assertEqual(features["num|target_checkpoint"], 10.0)
+
+
+
+    def test_browser_export_requires_chronological_ground_scenario_profiles(self):
+        from scripts.export_checkpoint_browser_model import _historical_profiles_from_research
+        with self.assertRaisesRegex(RuntimeError, "missing chronological venue/team/opponent"):
+            _historical_profiles_from_research({
+                "model_type": "checkpoint_scenario_research_only",
+                "inference_profiles": {"venue": {}},
+            })
+        profiles = {"venue_batting_bowling_scenarios": {"exact:sample": {"sample_matches": 4}}}
+        self.assertEqual(
+            _historical_profiles_from_research({
+                "model_type": "checkpoint_scenario_research_only",
+                "inference_profiles": profiles,
+            }),
+            profiles,
+        )
+
+    def test_dynamic_projection_holdout_scores_ground_specific_scenario(self):
+        from scripts.export_checkpoint_browser_model import _evaluate_dynamic_scenario_forecasts
+        rows = [{
+            "match_id": f"holdout-{i}", "format": "T20I", "gender": "male",
+            "competition": "International T20", "venue": "Ground A",
+            "batting_team": "Team A", "bowling_team": "Team B",
+            "innings": 1, "checkpoint": 6, "target_checkpoint": 10,
+            "runs": 70, "wickets": 1, "target": 0, "remaining_runs": 30,
+        } for i in range(5)]
+        profiles = {"venue_batting_bowling_scenarios": {
+            "exact:T20I|male|International T20|Ground A|Team A|Team B|1|10": {
+                "sample_matches": 20, "score_q20": 90, "score_q50": 100, "score_q80": 110,
+            }
+        }}
+        result = _evaluate_dynamic_scenario_forecasts(pd.DataFrame(rows), [20] * 5, profiles)
+        overall = result["overall"]
+        self.assertEqual(overall["test_transitions"], 5)
+        self.assertEqual(overall["ground_specific_transition_rate"], 1.0)
+        self.assertEqual(overall["model_only_mae_remaining_runs"], 10.0)
+        self.assertEqual(overall["scenario_blended_mae_remaining_runs"], 6.0)
+        self.assertIn("T20I|male|Ground A|1|6|10", result["by_ground_format_gender_innings_transition"])
 
 
 if __name__ == "__main__":

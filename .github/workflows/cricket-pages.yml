@@ -1,6 +1,8 @@
 name: Refresh cricket data and deploy Pages
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
 permissions:
@@ -23,7 +25,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Validate source syntax, tests, and immutable model artifacts
         run: |
-          python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/enrich_match_context.py scripts/checkpoint_scenario_runtime.py scripts/cricket_identity.py scripts/train_checkpoint_scenarios.py scripts/cricsheet_features.py scripts/download_cricsheet_training_data.py scripts/train_advanced_model.py
+          python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/enrich_match_context.py scripts/checkpoint_scenario_runtime.py scripts/cricket_identity.py scripts/train_checkpoint_scenarios.py scripts/export_checkpoint_browser_model.py scripts/cricsheet_features.py scripts/download_cricsheet_training_data.py scripts/train_advanced_model.py
           python -m unittest discover -s tests -v
           python -m unittest discover -s tests -p 'test_catboost_json_runtime.py' -v
           python scripts/audit_t10_data.py
@@ -38,7 +40,7 @@ jobs:
           test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
   build-and-upload:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     needs: validate
     runs-on: ubuntu-latest
     steps:
@@ -63,24 +65,31 @@ jobs:
           key: match-context-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             match-context-
-      - name: Download the installed checkpoint model (no retraining)
+      - name: Install the already-trained checkpoint runtime artifact (no retraining)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           mkdir -p /tmp/checkpoint-runtime
-          if gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --pattern "checkpoint_scenario_candidate.joblib" --dir /tmp/checkpoint-runtime --clobber && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --pattern "checkpoint_scenario_report.json" --dir /tmp/checkpoint-runtime --clobber && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --pattern "checkpoint_scenario_browser.json.gz" --dir /tmp/checkpoint-runtime --clobber; then
-            gzip -dc /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
-            test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
-            test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
-            test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
-            echo "CHECKPOINT_MODEL_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib" >> "$GITHUB_ENV"
-            echo "CHECKPOINT_REPORT_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_report.json" >> "$GITHUB_ENV"
-            echo "Installed trained checkpoint model loaded; training will not run during refresh."
-          else
-            rm -f /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib /tmp/checkpoint-runtime/checkpoint_scenario_report.json /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
-            echo "No installed checkpoint model release yet; preserving the existing production predictions for this refresh."
-          fi
-
+          gh run download 51610132151 --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
+          for file in checkpoint_scenario_candidate.joblib checkpoint_scenario_projection.joblib checkpoint_scenario_report.json checkpoint_scenario_browser.json checkpoint_ground_component_report.json; do
+            test -s "/tmp/checkpoint-runtime/$file"
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          bundle = json.loads(Path("/tmp/checkpoint-runtime/checkpoint_scenario_browser.json").read_text(encoding="utf-8"))
+          report = json.loads(Path("/tmp/checkpoint-runtime/checkpoint_ground_component_report.json").read_text(encoding="utf-8"))
+          meta = bundle.get("component_update_metadata", {})
+          assert bundle.get("model_type") == "checkpoint_scenario_browser_numeric_v1"
+          assert meta.get("full_model_retraining_performed") is False
+          assert meta.get("classifier_retrained") is False
+          assert meta.get("projection_component_trained") is True
+          assert report.get("classifier_fingerprint_before") == report.get("classifier_fingerprint_after")
+          print("FROZEN_CLASSIFIER_AND_GROUND_PROJECTION_ARTIFACT_VERIFIED")
+          PY
+          echo "CHECKPOINT_MODEL_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib" >> "$GITHUB_ENV"
+          echo "CHECKPOINT_REPORT_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_report.json" >> "$GITHUB_ENV"
       - name: Fetch all allowed provider pages and compute prediction snapshots
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}

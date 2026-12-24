@@ -19,11 +19,11 @@ from sklearn.feature_extraction import DictVectorizer
 from sklearn.linear_model import LogisticRegression
 
 try:
-    from scripts.train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics
+    from scripts.train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics, _build_inference_profiles
 except ModuleNotFoundError as exc:
     if exc.name != "scripts":
         raise
-    from train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics
+    from train_checkpoint_scenarios import CATEGORICAL, NUMERIC, _logit, _metrics, _build_inference_profiles
 
 
 def _row_dict(row):
@@ -37,14 +37,10 @@ def _row_dict(row):
     return values
 
 
-# Pre-innings score projections for BOTH innings. Exclude current score and
-# wicket fields; keep innings number and the second-innings target because the
-# chase target is known before the second innings begins. The browser runtime
-# also blends this model with sample-counted venue/team/opponent history at each checkpoint.
-PROJECTION_NUMERIC = [name for name in NUMERIC if name not in {
-    "runs", "wickets", "run_rate", "overs_remaining",
-    "runs_required", "required_rate",
-}]
+# State-aware score projection: each example starts at a completed checkpoint
+# (or 0/0 before play) and predicts the runs added by a later checkpoint.
+# Current score, wickets, rate and remaining overs are intentional features.
+PROJECTION_NUMERIC = list(dict.fromkeys([*NUMERIC, "target_checkpoint"]))
 
 
 def _projection_row_dict(row):
@@ -56,6 +52,37 @@ def _projection_row_dict(row):
         value = pd.to_numeric(pd.Series([row.get(name)]), errors="coerce").iloc[0]
         values[f"num|{name}"] = float(value) if pd.notna(value) else -1.0
     return values
+
+
+def _projection_transition_rows(frame):
+    """Build within-innings state -> future-checkpoint run transitions."""
+    transitions = []
+    for _, group in frame.sort_values("checkpoint").groupby(["match_id", "innings"], sort=False):
+        if len(group) < 2:
+            continue
+        states = group.to_dict("records")
+        first = dict(states[0])
+        innings = int(pd.to_numeric(pd.Series([first.get("innings")]), errors="coerce").fillna(1).iloc[0])
+        max_units = 50 if str(first.get("format")) == "ODI" else 20
+        start = dict(first)
+        raw_target = pd.to_numeric(pd.Series([first.get("target")]), errors="coerce").iloc[0]
+        chase_target = float(raw_target) if pd.notna(raw_target) else 0.0
+        start.update({"checkpoint": 0, "runs": 0, "wickets": 0, "run_rate": 0.0,
+                      "overs_remaining": max_units, "runs_required": chase_target if innings == 2 else 0,
+                      "required_rate": chase_target / max_units if innings == 2 else 0.0})
+        for source in [start, *states]:
+            source_cp = int(source.get("checkpoint") or 0)
+            source_runs = int(source.get("runs") or 0)
+            for future in states:
+                target_cp = int(future.get("checkpoint") or 0)
+                if target_cp <= source_cp:
+                    continue
+                target_runs = int(future.get("runs") or 0)
+                row = dict(source)
+                row["target_checkpoint"] = target_cp
+                row["remaining_runs"] = max(0, target_runs - source_runs)
+                transitions.append(row)
+    return pd.DataFrame(transitions)
 
 
 def _json_raw_probability(model_json, row):
@@ -74,6 +101,186 @@ def _json_raw_probability(model_json, row):
 def _sigmoid(value):
     return 1.0 / (1.0 + np.exp(-np.clip(value, -40, 40)))
 
+
+
+def _scenario_profile_for_row(profiles, row):
+    """Mirror browser runtime fallback order using pre-test history only."""
+    def val(name):
+        item = row.get(name)
+        return "__UNKNOWN__" if item is None or pd.isna(item) or str(item) == "" else str(item)
+    fmt, gender, comp, venue = val("format"), val("gender"), val("competition"), val("venue")
+    bat, bowl = val("batting_team"), val("bowling_team")
+    inns, cp = str(int(row["innings"])), str(int(row["checkpoint"]))
+    candidates = [
+        ("exact", [fmt, gender, comp, venue, bat, bowl, inns, cp], "exact_competition_venue_batting_bowling"),
+        ("cross_competition", [fmt, gender, venue, bat, bowl, inns, cp], "venue_batting_bowling_across_competitions"),
+        ("venue_batting_team", [fmt, gender, venue, bat, inns, cp], "venue_and_batting_team"),
+        ("venue_bowling_team", [fmt, gender, venue, bowl, inns, cp], "venue_and_bowling_team"),
+        ("venue", [fmt, gender, venue, inns, cp], "venue_across_teams"),
+        ("team_matchup", [fmt, gender, bat, bowl, inns, cp], "team_matchup_across_venues"),
+        ("batting_team", [fmt, gender, bat, inns, cp], "batting_team_across_venues"),
+        ("bowling_team", [fmt, gender, bowl, inns, cp], "bowling_team_across_venues"),
+        ("competition", [fmt, gender, comp, inns, cp], "competition_baseline"),
+        ("format", [fmt, gender, inns, cp], "format_baseline"),
+    ]
+    mapping = profiles.get("venue_batting_bowling_scenarios", {})
+    for level, parts, source in candidates:
+        profile = mapping.get(level + ":" + "|".join(parts))
+        if not profile or int(profile.get("sample_matches", 0)) < 3:
+            continue
+        metric = "target_ratio_q50" if int(row["innings"]) == 2 else "score_q50"
+        if profile.get(metric) is not None and np.isfinite(float(profile[metric])):
+            return profile, source
+    return {}, "model_only_no_matching_history"
+
+
+def _evaluate_scenario_forecasts(test_frame, model_predictions, profiles):
+    replay = test_frame.reset_index(drop=True).copy()
+    replay["actual"] = pd.to_numeric(replay["runs"], errors="coerce")
+    replay["model"] = np.maximum(0.0, np.asarray(model_predictions, dtype=float))
+    replay["scenario"] = np.nan
+    replay["weight"] = 0.0
+    replay["samples"] = 0
+    replay["source"] = "model_only_no_matching_history"
+    for index, row in replay.iterrows():
+        profile, source = _scenario_profile_for_row(profiles, row)
+        samples = int(profile.get("sample_matches", 0))
+        if int(row["innings"]) == 2:
+            target = pd.to_numeric(pd.Series([row.get("target")]), errors="coerce").iloc[0]
+            ratio = profile.get("target_ratio_q50")
+            scenario = float(ratio) * float(target) if pd.notna(target) and target > 0 and ratio is not None else np.nan
+        else:
+            median = profile.get("score_q50")
+            scenario = float(median) if median is not None else np.nan
+        weight = min(0.4, samples / (samples + 20.0)) if np.isfinite(scenario) and samples >= 3 else 0.0
+        replay.at[index, "scenario"] = scenario
+        replay.at[index, "weight"] = weight
+        replay.at[index, "samples"] = samples
+        replay.at[index, "source"] = source
+    replay["blend"] = replay["weight"] * replay["scenario"].fillna(replay["model"]) + (1.0 - replay["weight"]) * replay["model"]
+    replay = replay.loc[replay["actual"].notna()].copy()
+    def mae(a, p):
+        return float(np.mean(np.abs(np.asarray(a, dtype=float) - np.asarray(p, dtype=float))))
+    ground_sources = {"exact_competition_venue_batting_bowling", "venue_batting_bowling_across_competitions",
+                      "venue_and_batting_team", "venue_and_bowling_team", "venue_across_teams"}
+    overall = {
+        "test_states": int(len(replay)),
+        "model_only_mae_runs": mae(replay["actual"], replay["model"]),
+        "scenario_blended_mae_runs": mae(replay["actual"], replay["blend"]),
+        "scenario_coverage_rate": float((replay["weight"] > 0).mean()) if len(replay) else 0.0,
+        "ground_specific_states": int(replay["source"].isin(ground_sources).sum()),
+        "scenario_source_counts": {str(k): int(v) for k, v in replay["source"].value_counts().items()},
+    }
+    by_ground = {}
+    for keys, group in replay.groupby(["format", "gender", "venue", "innings", "checkpoint"], dropna=False):
+        if group["match_id"].nunique() < 5:
+            continue
+        by_ground["|".join(str(v) for v in keys)] = {
+            "matches": int(group["match_id"].nunique()), "states": int(len(group)),
+            "model_only_mae_runs": mae(group["actual"], group["model"]),
+            "scenario_blended_mae_runs": mae(group["actual"], group["blend"]),
+            "ground_specific_scenario_rate": float(group["source"].isin(ground_sources).mean()),
+            "scenario_source_counts": {str(k): int(v) for k, v in group["source"].value_counts().items()},
+        }
+    by_format = {}
+    for fmt, group in replay.groupby("format", dropna=False):
+        by_format[str(fmt)] = {
+            "matches": int(group["match_id"].nunique()), "states": int(len(group)),
+            "model_only_mae_runs": mae(group["actual"], group["model"]),
+            "scenario_blended_mae_runs": mae(group["actual"], group["blend"]),
+            "scenario_coverage_rate": float((group["weight"] > 0).mean()),
+        }
+    return {"overall": overall, "by_format": by_format, "by_ground_innings_checkpoint": by_ground}
+
+
+
+def _evaluate_dynamic_scenario_forecasts(test_frame, model_remaining_predictions, profiles):
+    """Replay future-checkpoint forecasts using only pre-holdout ground history."""
+    replay = test_frame.reset_index(drop=True).copy()
+    replay["actual_remaining"] = pd.to_numeric(replay["remaining_runs"], errors="coerce")
+    replay["model_remaining"] = np.maximum(0.0, np.asarray(model_remaining_predictions, dtype=float))
+    replay["scenario_remaining"] = np.nan
+    replay["blend_remaining"] = replay["model_remaining"]
+    replay["scenario_weight"] = 0.0
+    replay["scenario_samples"] = 0
+    replay["scenario_source"] = "model_only_no_matching_history"
+    for index, row in replay.iterrows():
+        lookup = row.to_dict()
+        lookup["checkpoint"] = int(row["target_checkpoint"])
+        profile, source = _scenario_profile_for_row(profiles, lookup)
+        samples = int(profile.get("sample_matches", 0))
+        innings = int(row["innings"])
+        if innings == 2:
+            target = pd.to_numeric(pd.Series([row.get("target")]), errors="coerce").iloc[0]
+            ratio = profile.get("target_ratio_q50")
+            total = float(ratio) * float(target) if pd.notna(target) and target > 0 and ratio is not None else np.nan
+        else:
+            median = profile.get("score_q50")
+            total = float(median) if median is not None else np.nan
+        current_runs = float(row.get("runs") or 0)
+        remaining = max(0.0, total - current_runs) if np.isfinite(total) else np.nan
+        weight = min(0.4, samples / (samples + 20.0)) if np.isfinite(remaining) and samples >= 3 else 0.0
+        replay.at[index, "scenario_remaining"] = remaining
+        replay.at[index, "scenario_weight"] = weight
+        replay.at[index, "scenario_samples"] = samples
+        replay.at[index, "scenario_source"] = source
+        if weight:
+            replay.at[index, "blend_remaining"] = weight * remaining + (1.0 - weight) * float(row["model_remaining"])
+    replay = replay.loc[replay["actual_remaining"].notna()].copy()
+
+    def mae(actual, predicted):
+        return float(np.mean(np.abs(np.asarray(actual, dtype=float) - np.asarray(predicted, dtype=float)))) if len(actual) else None
+
+    ground_sources = {"exact_competition_venue_batting_bowling",
+                      "venue_batting_bowling_across_competitions",
+                      "venue_and_batting_team", "venue_and_bowling_team", "venue_across_teams"}
+    overall = {
+        "test_transitions": int(len(replay)),
+        "model_only_mae_remaining_runs": mae(replay["actual_remaining"], replay["model_remaining"]),
+        "scenario_blended_mae_remaining_runs": mae(replay["actual_remaining"], replay["blend_remaining"]),
+        "ground_specific_transition_rate": float(replay["scenario_source"].isin(ground_sources).mean()) if len(replay) else 0.0,
+        "scenario_coverage_rate": float((replay["scenario_weight"] > 0).mean()) if len(replay) else 0.0,
+        "scenario_source_counts": {str(k): int(v) for k, v in replay["scenario_source"].value_counts().items()},
+    }
+    by_ground = {}
+    group_columns = ["format", "gender", "venue", "innings", "checkpoint", "target_checkpoint"]
+    for keys, group in replay.groupby(group_columns, dropna=False):
+        if group["match_id"].nunique() < 5:
+            continue
+        by_ground["|".join(str(v) for v in keys)] = {
+            "matches": int(group["match_id"].nunique()),
+            "transitions": int(len(group)),
+            "model_only_mae_remaining_runs": mae(group["actual_remaining"], group["model_remaining"]),
+            "scenario_blended_mae_remaining_runs": mae(group["actual_remaining"], group["blend_remaining"]),
+            "ground_specific_transition_rate": float(group["scenario_source"].isin(ground_sources).mean()),
+            "scenario_source_counts": {str(k): int(v) for k, v in group["scenario_source"].value_counts().items()},
+        }
+    return {"overall": overall, "by_ground_format_gender_innings_transition": by_ground}
+
+
+def _historical_profiles_from_research(research):
+    if research.get("model_type") != "checkpoint_scenario_research_only":
+        raise RuntimeError("Unexpected research artifact type; refusing to export candidate")
+    profiles = research.get("inference_profiles")
+    if not isinstance(profiles, dict) or not isinstance(profiles.get("venue_batting_bowling_scenarios"), dict):
+        raise RuntimeError("Research artifact is missing chronological venue/team/opponent scenario profiles; refusing a ground-blind export")
+    return profiles
+
+
+def _venue_ablation(px_test, feature_names, model, actual):
+    indices = [i for i, name in enumerate(feature_names) if name.startswith("cat|venue|")]
+    if not indices:
+        raise RuntimeError("Projection model has no venue categorical features to ablate")
+    without_venue = px_test.copy().tolil()
+    without_venue[:, indices] = 0.0
+    predictions = np.maximum(0.0, model.predict(without_venue.tocsr()))
+    with_venue = np.maximum(0.0, model.predict(px_test))
+    return {
+        "venue_feature_count": int(len(indices)),
+        "with_venue_mae_runs": float(np.mean(np.abs(actual - with_venue))),
+        "venue_zeroed_mae_runs": float(np.mean(np.abs(actual - predictions))),
+        "mae_improvement_from_venue": float(np.mean(np.abs(actual - predictions)) - np.mean(np.abs(actual - with_venue))),
+    }
 
 
 def _build_historical_record_profiles(frame):
@@ -176,6 +383,8 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
     frame["batting_team_won"] = pd.to_numeric(frame["batting_team_won"], errors="coerce")
     frame = frame.dropna(subset=["batting_team_won"])
     frame["batting_team_won"] = frame["batting_team_won"].astype(int)
+    research = joblib.load(research_artifact_path)
+    historical_profiles = _historical_profiles_from_research(research)
     train = frame["date"] < pd.Timestamp("2024-01-01")
     calibration = (frame["date"] >= pd.Timestamp("2024-01-01")) & (frame["date"] < pd.Timestamp("2025-01-01"))
     test = frame["date"] >= pd.Timestamp("2025-01-01")
@@ -220,27 +429,29 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
     if max_raw_error > 1e-10:
         raise RuntimeError(f"Browser JSON parity failed: max raw probability error {max_raw_error}")
 
-    # Train one pre-innings cumulative-score model across both innings.
-    # For innings two, target is known at the start of the chase and is a valid
-    # context feature; current runs/wickets are deliberately excluded.
-    projection_train = train
-    projection_calibration = calibration
-    projection_test = test
-    projection_counts = {"train_states": int(projection_train.sum()),
-                         "calibration_states": int(projection_calibration.sum()),
-                         "test_states": int(projection_test.sum()),
-                         "first_innings_test_states": int((projection_test & pd.to_numeric(frame["innings"], errors="coerce").eq(1)).sum()),
-                         "second_innings_test_states": int((projection_test & pd.to_numeric(frame["innings"], errors="coerce").eq(2)).sum())}
-    if min(projection_counts["train_states"], projection_counts["calibration_states"], projection_counts["test_states"], projection_counts["first_innings_test_states"], projection_counts["second_innings_test_states"]) < 500:
-        raise RuntimeError(f"Insufficient first/second innings projection states: {projection_counts}")
+    # Train a dynamic state -> future-checkpoint remaining-runs model.
+    projection_frame = _projection_transition_rows(frame)
+    if projection_frame.empty:
+        raise RuntimeError("No valid within-innings score transitions were created")
+    projection_train = projection_frame["date"] < pd.Timestamp("2024-01-01")
+    projection_calibration = ((projection_frame["date"] >= pd.Timestamp("2024-01-01")) &
+                              (projection_frame["date"] < pd.Timestamp("2025-01-01")))
+    projection_test = projection_frame["date"] >= pd.Timestamp("2025-01-01")
+    projection_counts = {"train_transitions": int(projection_train.sum()),
+                         "calibration_transitions": int(projection_calibration.sum()),
+                         "test_transitions": int(projection_test.sum()),
+                         "first_innings_test_transitions": int((projection_test & pd.to_numeric(projection_frame["innings"], errors="coerce").eq(1)).sum()),
+                         "second_innings_test_transitions": int((projection_test & pd.to_numeric(projection_frame["innings"], errors="coerce").eq(2)).sum())}
+    if min(projection_counts.values()) < 500:
+        raise RuntimeError(f"Insufficient chronological first/second innings transitions: {projection_counts}")
     projection_vectorizer = DictVectorizer(sparse=True, sort=True)
     px_train = projection_vectorizer.fit_transform(
-        [_projection_row_dict(row) for row in frame.loc[projection_train].to_dict("records")])
+        [_projection_row_dict(row) for row in projection_frame.loc[projection_train].to_dict("records")])
     px_test = projection_vectorizer.transform(
-        [_projection_row_dict(row) for row in frame.loc[projection_test].to_dict("records")])
+        [_projection_row_dict(row) for row in projection_frame.loc[projection_test].to_dict("records")])
     projection_names = projection_vectorizer.get_feature_names_out().tolist()
-    projection_y_train = pd.to_numeric(frame.loc[projection_train, "runs"], errors="coerce").to_numpy(float)
-    projection_y_test = pd.to_numeric(frame.loc[projection_test, "runs"], errors="coerce").to_numpy(float)
+    projection_y_train = pd.to_numeric(projection_frame.loc[projection_train, "remaining_runs"], errors="coerce").to_numpy(float)
+    projection_y_test = pd.to_numeric(projection_frame.loc[projection_test, "remaining_runs"], errors="coerce").to_numpy(float)
     projection_model = CatBoostRegressor(iterations=700, depth=7, learning_rate=0.035,
                                          loss_function="RMSE", eval_metric="MAE",
                                          l2_leaf_reg=6, random_seed=143, verbose=False,
@@ -250,17 +461,23 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
     projection_errors = np.abs(projection_y_test - projection_predictions)
     projection_mae = float(np.mean(projection_errors))
     projection_rmse = float(np.sqrt(np.mean((projection_y_test - projection_predictions) ** 2)))
-    projection_test_frame = frame.loc[projection_test].reset_index(drop=True)
+    projection_test_frame = projection_frame.loc[projection_test].reset_index(drop=True)
+    venue_ablation_validation = _venue_ablation(
+        px_test, projection_names, projection_model, projection_y_test
+    )
+    ground_scenario_validation = _evaluate_dynamic_scenario_forecasts(
+        projection_test_frame, projection_predictions, historical_profiles
+    )
     projection_by_innings = {}
     for innings_number in (1, 2):
         mask = pd.to_numeric(projection_test_frame["innings"], errors="coerce").eq(innings_number).to_numpy()
         if int(mask.sum()) == 0:
-            raise RuntimeError(f"No chronological holdout projection rows for innings {innings_number}")
+            raise RuntimeError(f"No chronological holdout transitions for innings {innings_number}")
         errors = projection_errors[mask]
         projection_by_innings[str(innings_number)] = {
-            "test_states": int(mask.sum()),
-            "mae_runs": float(np.mean(errors)),
-            "rmse_runs": float(np.sqrt(np.mean(errors ** 2))),
+            "test_transitions": int(mask.sum()),
+            "mae_remaining_runs": float(np.mean(errors)),
+            "rmse_remaining_runs": float(np.sqrt(np.mean(errors ** 2))),
         }
     with tempfile.TemporaryDirectory() as directory:
         projection_path = Path(directory) / "innings_score_projection.json"
@@ -294,9 +511,10 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
         "coefficient": float(calibrator.coef_[0][0]),
         "intercept": float(calibrator.intercept_[0]),
     }
-    research = joblib.load(research_artifact_path)
-    inference_profiles = dict(research["inference_profiles"])
-    inference_profiles["historical_records"] = _build_historical_record_profiles(frame)
+    inference_profiles = dict(historical_profiles)
+    inference_profiles["historical_records"] = _build_historical_record_profiles(
+        frame.loc[frame["date"] < pd.Timestamp("2025-01-01")]
+    )
     if coverage_path:
         coverage = json.loads(Path(coverage_path).read_text(encoding="utf-8"))
         inference_profiles["historical_records"]["player_patterns"] = coverage.get("player_patterns", [])
@@ -312,13 +530,16 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
             "validation": {"chronological_split": {"train_before": "2024-01-01",
                                                        "calibration": "2024 calendar year",
                                                        "test_from": "2025-01-01", **projection_counts},
-                           "test_mae_runs": projection_mae,
-                           "test_rmse_runs": projection_rmse,
+                           "test_mae_remaining_runs": projection_mae,
+                           "test_rmse_remaining_runs": projection_rmse,
                            "test_metrics_by_innings": projection_by_innings,
-                           "historical_venue_batting_bowling_scenarios": int(len(research.get("inference_profiles", {}).get("venue_batting_bowling_scenarios", {}))),
+                           "dynamic_state_transition_validation": {"target": "remaining_runs", "current_state_features": ["runs", "wickets", "run_rate", "overs_remaining", "checkpoint"], "future_checkpoint_feature": "target_checkpoint"},
+                           "venue_feature_ablation": venue_ablation_validation,
+                           "ground_scenario_holdout_validation": ground_scenario_validation,
+                           "historical_venue_batting_bowling_scenarios": int(len(historical_profiles.get("venue_batting_bowling_scenarios", {}))),
                            "json_parity_max_abs_error": projection_parity_error,
-                           "test_states": int(len(projection_y_test))},
-            "target_definition": "Cumulative innings runs at the selected checkpoint, predicted before the innings starts using fixture, toss, Elo and historical context only; innings two also uses the known chase target."
+                           "test_transitions": int(len(projection_y_test))},
+            "target_definition": "Additional runs from the supplied current checkpoint state to a later target checkpoint, using current runs, wickets, run rate, remaining overs and match context."
         },
         "calibrator": calibration_data,
         "inference_profiles": inference_profiles,
