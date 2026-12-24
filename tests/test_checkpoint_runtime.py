@@ -62,6 +62,30 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(card["competition_venue_score_bands"][0]["matches"], 3)
         self.assertEqual(len(card["head_to_head"]), 2)
 
+    def test_player_milestones_are_scoped_to_match_and_never_prediction_features(self):
+        artifact = self.artifact()
+        artifact["inference_profiles"]["historical_records"] = {
+            "schema_version": 1, "minimum_matches": 2,
+            "player_patterns": [
+                {"format": "T20I", "gender": "male", "competition": "International T20",
+                 "venue": "Sharjah", "role": "batter", "team": "Pakistan",
+                 "opponent": "India", "player": "Example Batter", "appearances": 3,
+                 "events": 3, "milestone_50": 3, "centuries": 1,
+                 "team_wins": 2, "team_losses": 1, "first_date": "2023-01-01",
+                 "last_date": "2025-01-01"},
+                {"format": "ODI", "gender": "male", "competition": "International ODI",
+                 "venue": "Sharjah", "role": "batter", "team": "Pakistan",
+                 "opponent": "India", "player": "Wrong Format", "centuries": 9},
+            ],
+        }
+        card = _historical_records_for_match(
+            artifact, "T20I", "male", "International T20", "Sharjah",
+            ["Pakistan", "India"],
+        )
+        self.assertEqual(len(card["player_patterns"]), 1)
+        self.assertEqual(card["player_patterns"][0]["player"], "Example Batter")
+        self.assertNotIn("player_patterns", artifact["numeric_features"])
+
     def test_only_fixed_checkpoint_overs_are_accepted(self):
         artifact = self.artifact()
         common = dict(
