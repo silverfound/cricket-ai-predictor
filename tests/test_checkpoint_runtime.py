@@ -115,6 +115,13 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(prediction["overs_remaining"], 15.0)
         self.assertEqual(prediction["current_run_rate"], 8.4)
 
+    def test_hundred_womens_scope_can_be_inferred_from_team_names(self):
+        result = _fixture_scope({
+            "format_str": "T20", "competition": {"title": "The Hundred"},
+            "teama": {"name": "London Spirit Women"}, "teamb": {"name": "Oval Invincibles Women"},
+        })
+        self.assertEqual(result, ("THE_HUNDRED", "The Hundred", "female"))
+
     def test_womens_international_formats_keep_female_scope(self):
         odi = _fixture_scope({
             "format_str": "ODI", "competition": {"title": "ICC Women's Cricket World Cup"},
