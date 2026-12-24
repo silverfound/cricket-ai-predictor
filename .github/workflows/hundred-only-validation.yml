@@ -37,7 +37,7 @@ jobs:
       - name: Validate Hundred-only source and tests
         run: |
           python -m py_compile scripts/prepare_hundred_checkpoint_data.py scripts/train_hundred_checkpoint.py scripts/train_checkpoint_scenarios.py scripts/checkpoint_scenario_data.py
-          python -m unittest tests.test_hundred_only_training -v
+          python -m unittest discover -s tests -p 'test_hundred_only_training.py' -v
       - name: Build isolated Hundred checkpoint dataset (no model training)
         run: |
           python scripts/prepare_hundred_checkpoint_data.py --states /tmp/hundred_checkpoint_states.json --coverage /tmp/hundred_checkpoint_coverage.json
