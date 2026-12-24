@@ -23,38 +23,23 @@ except ModuleNotFoundError as exc:
 ROOT = Path(__file__).resolve().parents[1]
 GROUND_REGISTRY_PATH = ROOT / "data" / "grounds.json"
 
-# Canonical league names are stable model identities; provider abbreviations and
-# alternate spellings map here without requiring model retraining.
-LEAGUE_ALIASES = {
-    "Indian Premier League": ("ipl", "indian premier league"),
-    "Pakistan Super League": ("psl", "pakistan super league"),
-    "Big Bash League": ("bbl", "big bash", "big bash league"),
-    "Women's Big Bash League": ("wbbl", "wbb", "women big bash league", "women's big bash league"),
-    "Caribbean Premier League": ("cpl", "caribbean premier league"),
-    "Bangladesh Premier League": ("bpl", "bangladesh premier league"),
-    "Lanka Premier League": ("lpl", "lanka premier league"),
-    "International League T20": ("ilt20", "ilt", "international league t20"),
-    "Major League Cricket": ("mlc", "major league cricket"),
-    "Nepal Premier League": ("npl", "nepal premier league"),
-    "SA20": ("sa20", "south africa20"),
-    "Women's Premier League": ("wpl", "women premier league", "women's premier league"),
-    "The Hundred": ("the hundred", "hundred", "100-ball"),
-    "T20 Blast": ("t20 blast", "vitality blast", "blast"),
-    "Women's T20 Blast": ("women t20 blast", "women's t20 blast"),
-    "Women's Caribbean Premier League": ("wcpl", "women caribbean premier league", "women's caribbean premier league"),
-    "T20 Blaze": ("blaze", "t20 blaze"),
-    "Charlotte Edwards Cup": ("charlotte edwards cup", "cec"),
-    "FairBreak Invitational Tournament": ("fairbreak", "fairbreak invitational", "fairbreak invitational tournament"),
-    "Women's Super Smash": ("women super smash", "women's super smash", "wss"),
-    "Women's T20 Challenge": ("women t20 challenge", "women's t20 challenge", "wtc"),
-    "Women's Cricket Super League": ("wsl", "women cricket super league", "women's cricket super league"),
-    "T20 League": ("t20 league",),
-    "Abu Dhabi T10": ("abu dhabi t10", "t10 league"),
-}
+# The aliases are data, not model parameters. Registry edits never trigger retraining.
+COMPETITION_REGISTRY_PATH = ROOT / "data" / "competition_aliases.json"
+try:
+    _COMPETITION_REGISTRY = json.loads(COMPETITION_REGISTRY_PATH.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    _COMPETITION_REGISTRY = {"competitions": {}}
+_COMPETITIONS = _COMPETITION_REGISTRY.get("competitions") or {}
 LEAGUE_INDEX = {
-    re.sub(r"[^a-z0-9]+", " ", alias.casefold()).strip(): canonical
-    for canonical, aliases in LEAGUE_ALIASES.items()
-    for alias in aliases
+    _norm(alias): canonical
+    for canonical, metadata in _COMPETITIONS.items()
+    for alias in (metadata.get("aliases") or [canonical])
+    if _norm(alias)
+}
+WOMEN_ONLY_COMPETITIONS = {
+    _norm(canonical)
+    for canonical, metadata in _COMPETITIONS.items()
+    if metadata.get("gender") == "female"
 }
 
 INTERNATIONAL_TEAMS = {
@@ -152,11 +137,11 @@ def _team_values(match: dict) -> list[str]:
 
 def _gender(match: dict, teams: list[str], competition_values: list[str]) -> str:
     text = " ".join([_clean(match.get("gender")), *teams, *competition_values]).casefold()
-    women_only = (
-        "t20 blaze", "charlotte edwards cup", "fairbreak",
-        "women's cricket super league",
-    )
-    if any(token in _norm(value) for value in women_only for value in competition_values):
+    if any(
+        canonical in _norm(value)
+        for canonical in WOMEN_ONLY_COMPETITIONS
+        for value in competition_values
+    ):
         return "female"
     return "female" if any(token in text for token in ("women", "woman", "female", "ladies")) else "male"
 
