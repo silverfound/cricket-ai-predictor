@@ -67,25 +67,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p /tmp/checkpoint-runtime
-          gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
-            --pattern "checkpoint_scenario_candidate.joblib" --dir /tmp/checkpoint-runtime --clobber
-          gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
-            --pattern "checkpoint_scenario_report.json" --dir /tmp/checkpoint-runtime --clobber
-          gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
-            --pattern "checkpoint_scenario_browser.json.gz" --dir /tmp/checkpoint-runtime --clobber
-          gzip -dc /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz \\
-            > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
-          test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
-          test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
-          test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+          if gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+              --pattern "checkpoint_scenario_candidate.joblib" --dir /tmp/checkpoint-runtime --clobber \\
+            && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+              --pattern "checkpoint_scenario_report.json" --dir /tmp/checkpoint-runtime --clobber \\
+            && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
+              --pattern "checkpoint_scenario_browser.json.gz" --dir /tmp/checkpoint-runtime --clobber; then
+            gzip -dc /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz \\
+              > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+            test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
+            test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
+            test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+            echo "CHECKPOINT_MODEL_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib" >> "$GITHUB_ENV"
+            echo "CHECKPOINT_REPORT_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_report.json" >> "$GITHUB_ENV"
+            echo "Installed trained checkpoint model loaded; training will not run during refresh."
+          else
+            rm -f /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib /tmp/checkpoint-runtime/checkpoint_scenario_report.json /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+            echo "No installed checkpoint model release yet; preserving the existing production predictions for this refresh."
+          fi
 
       - name: Fetch all allowed provider pages and compute prediction snapshots
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           CRICKETDATA_API_KEY: ${{ secrets.CRICKETDATA_API_KEY }}
           SECONDARY_API_KEY: ${{ secrets.SECONDARY_API_KEY }}
-          CHECKPOINT_MODEL_PATH: /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
-          CHECKPOINT_REPORT_PATH: /tmp/checkpoint-runtime/checkpoint_scenario_report.json
         run: python scripts/update_matches.py
       - name: Build optional match context (weather and explicit provider fields)
         run: python scripts/enrich_match_context.py
