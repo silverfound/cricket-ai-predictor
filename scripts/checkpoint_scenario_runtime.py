@@ -316,12 +316,22 @@ def _fixture_scope(match):
     ).strip()
     comp_key = competition.casefold()
     if "odi" in fmt_raw or "one day" in fmt_raw or "50 over" in fmt_raw:
-        gender_raw = str(match.get("gender") or "").casefold()
+        gender_raw = " ".join([
+            str(match.get("gender") or ""),
+            str((match.get("teama") or {}).get("name") or ""),
+            str((match.get("teamb") or {}).get("name") or ""),
+            str(match.get("team1") or ""), str(match.get("team2") or ""),
+        ]).casefold()
         gender = "female" if "female" in gender_raw or "women" in gender_raw or "women" in comp_key else "male"
         is_international = any(token in comp_key for token in ("international", "world cup", "icc", "asia cup", "championship"))
         return ("ODI", "International ODI", gender) if is_international else (None, competition, gender)
     if "the hundred" in comp_key or "hundred" in fmt_raw:
-        gender = str(match.get("gender") or "").casefold()
+        gender = " ".join([
+            str(match.get("gender") or ""),
+            str((match.get("teama") or {}).get("name") or ""),
+            str((match.get("teamb") or {}).get("name") or ""),
+            str(match.get("team1") or ""), str(match.get("team2") or ""),
+        ]).casefold()
         gender = "female" if "female" in gender or "women" in gender or "women" in comp_key else "male"
         return "THE_HUNDRED", "The Hundred", gender
     if "t20" in fmt_raw or "twenty" in fmt_raw or "20 over" in fmt_raw:
