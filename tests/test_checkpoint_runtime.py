@@ -109,11 +109,23 @@ class CheckpointRuntimeTests(unittest.TestCase):
             toss_decision="bat", toss_winner="London Spirit", innings=1,
             runs=42, wickets=1,
         )
-        self.assertIsNone(predict_checkpoint_state(artifact, checkpoint=5, **common))
-        prediction = predict_checkpoint_state(artifact, checkpoint=6, **common)
-        self.assertEqual(prediction["checkpoint"], 6)
-        self.assertEqual(prediction["overs_remaining"], 14.0)
-        self.assertEqual(prediction["current_run_rate"], 7.0)
+        self.assertIsNone(predict_checkpoint_state(artifact, checkpoint=6, **common))
+        prediction = predict_checkpoint_state(artifact, checkpoint=5, **common)
+        self.assertEqual(prediction["checkpoint"], 5)
+        self.assertEqual(prediction["overs_remaining"], 15.0)
+        self.assertEqual(prediction["current_run_rate"], 8.4)
+
+    def test_womens_international_formats_keep_female_scope(self):
+        odi = _fixture_scope({
+            "format_str": "ODI", "competition": {"title": "ICC Women's Cricket World Cup"},
+            "gender": "female", "teama": {"name": "Australia Women"}, "teamb": {"name": "India Women"},
+        })
+        t20 = _fixture_scope({
+            "format_str": "T20", "competition": {"title": "ICC Women's T20 World Cup"},
+            "gender": "female", "teama": {"name": "Australia Women"}, "teamb": {"name": "India Women"},
+        })
+        self.assertEqual(odi, ("ODI", "International ODI", "female"))
+        self.assertEqual(t20, ("T20I", "International T20", "female"))
 
     def test_t20_international_uses_trained_t20i_format_label(self):
         fmt, competition, gender = _fixture_scope({
