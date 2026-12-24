@@ -10,7 +10,7 @@ class CheckpointScenarioDataTests(unittest.TestCase):
     def test_fixed_checkpoint_sets_are_exact(self):
         self.assertEqual(CHECKPOINTS["T20I"], (6, 10, 15, 20))
         self.assertEqual(CHECKPOINTS["T20_LEAGUE"], (6, 10, 15, 20))
-        self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (6, 10, 15, 20))
+        self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (5, 10, 15, 20))
         self.assertEqual(CHECKPOINTS["ODI"], (10, 20, 30, 40, 50))
 
     def test_terminal_chase_checkpoint_is_result_not_probability(self):
