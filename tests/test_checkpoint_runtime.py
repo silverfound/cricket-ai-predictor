@@ -279,8 +279,9 @@ class CheckpointRuntimeTests(unittest.TestCase):
             "competition": {"title": "Oman D20 League"},
             "teama": {"name": "Team A"}, "teamb": {"name": "Team B"},
         })
-        self.assertIsNone(fmt)
+        self.assertEqual(fmt, "T20_LEAGUE")
         self.assertEqual(competition, "Oman D20 League")
+        self.assertEqual(gender, "male")
 
 
 if __name__ == "__main__":
