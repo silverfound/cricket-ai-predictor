@@ -47,7 +47,6 @@ jobs:
           key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v2
           restore-keys: |
             cricsheet-${{ hashFiles('data/model_scope.json') }}-v1
-          restore-keys: |
 
       - name: Download only in-scope Cricsheet history
         run: |
