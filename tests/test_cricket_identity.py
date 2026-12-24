@@ -32,6 +32,7 @@ class CricketIdentityTests(unittest.TestCase):
             ("ILT20", "International League T20"),
             ("SA20", "SA20"),
             ("Vitality Blast", "T20 Blast"),
+            ("BBL 2026", "Big Bash League"),
         ]
         for label, expected in cases:
             with self.subTest(label=label):
@@ -56,10 +57,26 @@ class CricketIdentityTests(unittest.TestCase):
         self.assertEqual(name, "New City Cricket Ground")
         self.assertEqual(status, "unregistered_preserved")
 
-    def test_missing_ground_is_explicit_not_silently_substituted(self):
+    def test_missing_identity_fields_are_reported_without_guessing(self):
         result = resolve_match_identity(self.fixture(venue=""))
         self.assertIn("ground", result["missing"])
         self.assertFalse(result["ready"])
+        result = resolve_match_identity({
+            "format_str": "T20", "venue": {"name": "Barabati Stadium"}
+        })
+        self.assertIn("teams", result["missing"])
+        result = resolve_match_identity({
+            "teama": {"name": "India"}, "teamb": {"name": "Sri Lanka"},
+            "venue": {"name": "Barabati Stadium"}
+        })
+        self.assertIn("format", result["missing"])
+
+    def test_the_hundred_has_its_own_ball_format_identity(self):
+        result = resolve_match_identity(self.fixture(
+            competition="The Hundred", team1="Oval Invincibles", team2="Manchester Originals"
+        ))
+        self.assertEqual(result["format"], "THE_HUNDRED")
+        self.assertEqual(result["competition"], "The Hundred")
 
     def test_team_gender_does_not_mix_womens_and_mens_fixtures(self):
         result = resolve_match_identity(self.fixture(
