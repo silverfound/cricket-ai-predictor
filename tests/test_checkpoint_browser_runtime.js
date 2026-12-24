@@ -77,6 +77,31 @@ assert.equal(secondInningsForecast.scenario_source, 'exact_competition_venue_bat
 assert.equal(secondInningsForecast.scenario_sample_matches, 9);
 assert.equal(secondInningsForecast.scenario_historical_median, 159.1);
 assert.ok(secondInningsForecast.predicted_runs > 0);
+// Matrix checks: hold teams constant and change only ground; then hold ground constant and change both teams.
+const scenarioMatrixBundle = {...projectionBundle, inference_profiles: {
+  ...projectionBundle.inference_profiles,
+  venue_batting_bowling_scenarios: {
+    ...projectionBundle.inference_profiles.venue_batting_bowling_scenarios,
+    'exact:ODI|male|International ODI|Ground B|A|B|1|30': {
+      sample_matches: 11, score_q20: 145, score_q50: 165, score_q80: 185
+    },
+    'exact:ODI|male|International ODI|Ground|X|Y|1|30': {
+      sample_matches: 7, score_q20: 130, score_q50: 150, score_q80: 175
+    }
+  }
+}};
+const sameTeamsOtherGround = runtime.predictInningsScore(
+  scenarioMatrixBundle, {...state, venue:'Ground B'}
+);
+assert.equal(sameTeamsOtherGround.scenario_source, 'exact_competition_venue_batting_bowling');
+assert.equal(sameTeamsOtherGround.scenario_historical_median, 165);
+assert.equal(sameTeamsOtherGround.scenario_sample_matches, 11);
+const otherTeamsSameGround = runtime.predictInningsScore(
+  scenarioMatrixBundle, {...state, venue:'Ground', batting_team:'X', bowling_team:'Y'}
+);
+assert.equal(otherTeamsSameGround.scenario_source, 'exact_competition_venue_batting_bowling');
+assert.equal(otherTeamsSameGround.scenario_historical_median, 150);
+assert.equal(otherTeamsSameGround.scenario_sample_matches, 7);
 const newGroundFallback = runtime.predictInningsScore(projectionBundle, {...state, venue:'New Ground', bowling_team:'D'});
 assert.equal(newGroundFallback.scenario_source, 'team_matchup_across_venues');
 assert.equal(newGroundFallback.scenario_sample_matches, 12);
