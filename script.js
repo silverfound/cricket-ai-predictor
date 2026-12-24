@@ -2266,12 +2266,14 @@ function isCheckpointInternationalTeam(value) {
 function checkpointManualScope(match, matchType, competitionTitle, payload, team1, team2) {
     const venueValue = payload?.venue || match?.venue?.name || match?.venue?.venue ||
         (typeof match?.venue === 'string' ? match.venue : '') ||
-        match?.ground?.name || match?.ground_name || match?.venue_name ||
-        match?.stadium?.name || match?.stadium_name || '';
-    const rawType = String(payload?.format || match?.format_str || matchType || '').toLowerCase();
+        match?.ground?.name || match?.ground || match?.ground_name || match?.venue_name ||
+        match?.stadium?.name || match?.stadium || match?.stadium_name || '';
+    const rawType = String(payload?.format || match?.format_str || match?.match_type ||
+        match?.format || match?.match_format || matchType || '').toLowerCase();
     const rawCompetition = String(payload?.competition || competitionTitle ||
         match?.competition?.title || match?.competition?.name ||
-        match?.competition_name || match?.league?.name || match?.tournament?.name || '').toLowerCase();
+        match?.competition_name || match?.league?.name || match?.tournament?.name ||
+        match?.series_name || match?.event?.name || '').toLowerCase();
     const payloadTeams = Array.isArray(payload?.teams) ? payload.teams : [];
     const resolvedTeam1 = payloadTeams[0] || team1 || match?.teama?.name || match?.team1?.name || match?.team1 || '';
     const resolvedTeam2 = payloadTeams[1] || team2 || match?.teamb?.name || match?.team2?.name || match?.team2 || '';
