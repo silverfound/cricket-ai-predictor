@@ -299,5 +299,45 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(features["num|target_checkpoint"], 10.0)
 
 
+
+    def test_browser_export_requires_chronological_ground_scenario_profiles(self):
+        from scripts.export_checkpoint_browser_model import _historical_profiles_from_research
+        with self.assertRaisesRegex(RuntimeError, "missing chronological venue/team/opponent"):
+            _historical_profiles_from_research({
+                "model_type": "checkpoint_scenario_research_only",
+                "inference_profiles": {"venue": {}},
+            })
+        profiles = {"venue_batting_bowling_scenarios": {"exact:sample": {"sample_matches": 4}}}
+        self.assertEqual(
+            _historical_profiles_from_research({
+                "model_type": "checkpoint_scenario_research_only",
+                "inference_profiles": profiles,
+            }),
+            profiles,
+        )
+
+    def test_dynamic_projection_holdout_scores_ground_specific_scenario(self):
+        from scripts.export_checkpoint_browser_model import _evaluate_dynamic_scenario_forecasts
+        rows = [{
+            "match_id": f"holdout-{i}", "format": "T20I", "gender": "male",
+            "competition": "International T20", "venue": "Ground A",
+            "batting_team": "Team A", "bowling_team": "Team B",
+            "innings": 1, "checkpoint": 6, "target_checkpoint": 10,
+            "runs": 70, "wickets": 1, "target": 0, "remaining_runs": 30,
+        } for i in range(5)]
+        profiles = {"venue_batting_bowling_scenarios": {
+            "exact:T20I|male|International T20|Ground A|Team A|Team B|1|10": {
+                "sample_matches": 20, "score_q20": 90, "score_q50": 100, "score_q80": 110,
+            }
+        }}
+        result = _evaluate_dynamic_scenario_forecasts(pd.DataFrame(rows), [20] * 5, profiles)
+        overall = result["overall"]
+        self.assertEqual(overall["test_transitions"], 5)
+        self.assertEqual(overall["ground_specific_transition_rate"], 1.0)
+        self.assertEqual(overall["model_only_mae_remaining_runs"], 10.0)
+        self.assertEqual(overall["scenario_blended_mae_remaining_runs"], 6.0)
+        self.assertIn("T20I|male|Ground A|1|6|10", result["by_ground_format_gender_innings_transition"])
+
+
 if __name__ == "__main__":
     unittest.main()
