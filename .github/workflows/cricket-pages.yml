@@ -25,7 +25,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Validate source syntax, tests, and immutable model artifacts
         run: |
-          python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/enrich_match_context.py scripts/checkpoint_scenario_runtime.py scripts/cricket_identity.py scripts/train_checkpoint_scenarios.py scripts/export_checkpoint_browser_model.py scripts/cricsheet_features.py scripts/download_cricsheet_training_data.py scripts/train_advanced_model.py
+          python -m py_compile scripts/update_matches.py scripts/provider_fallbacks.py scripts/prediction_formats.py scripts/enrich_match_context.py scripts/checkpoint_scenario_runtime.py scripts/cricket_identity.py scripts/train_checkpoint_scenarios.py scripts/export_checkpoint_browser_model.py scripts/cricsheet_features.py scripts/download_cricsheet_training_data.py scripts/train_advanced_model.py scripts/research_ground_residual_correction.py
           python -m unittest discover -s tests -v
           python -m unittest discover -s tests -p 'test_catboost_json_runtime.py' -v
           python scripts/audit_t10_data.py
@@ -39,6 +39,106 @@ jobs:
           test "$(git hash-object latest_elo_ratings.joblib)" = "ba9b707b9bb4915e812fd3b310616059154b0bf5"
           test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
+  ground-residual-research:
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'research/conditional-ground-residual-correction' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    env:
+      PYTHONUNBUFFERED: "1"
+      CRICSHEET_CACHE_DIR: /tmp/cricsheet-cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install research dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Restore the verified Cricsheet master archive
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cricsheet-cache
+          curl -fL --retry 5 --retry-delay 5 https://github.com/silverfound/cricket-ai-predictor/releases/download/cricsheet-training-data-v1/all_json.zip -o /tmp/cricsheet-cache/all_json.zip
+          curl -fL --retry 5 --retry-delay 5 https://github.com/silverfound/cricket-ai-predictor/releases/download/cricsheet-training-data-v1/all_json.zip.sha256 -o /tmp/cricsheet-cache/all_json.zip.sha256
+          (cd /tmp/cricsheet-cache && sha256sum -c all_json.zip.sha256)
+      - name: Rebuild the locked-scope match dataset
+        run: |
+          python scripts/download_cricsheet_training_data.py --output /tmp/advanced_training_matches.json --report /tmp/advanced_training_coverage.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          matches = json.loads(Path("/tmp/advanced_training_matches.json").read_text())
+          report = json.loads(Path("/tmp/advanced_training_coverage.json").read_text())
+          assert len(matches) >= 10000, len(matches)
+          assert report["total_matches"] == len(matches)
+          print("REBUILT_MATCHES", len(matches))
+          print("FORMAT_COVERAGE", json.dumps(report["accepted_by_format"], sort_keys=True))
+          print("COMPETITION_COUNT", len(report["accepted_by_competition"]))
+          PY
+      - name: Rebuild checkpoint states
+        run: |
+          python scripts/checkpoint_scenario_data.py --matches /tmp/advanced_training_matches.json --states /tmp/checkpoint_states.json --coverage /tmp/checkpoint_coverage.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          states = json.loads(Path("/tmp/checkpoint_states.json").read_text())
+          coverage = json.loads(Path("/tmp/checkpoint_coverage.json").read_text())
+          assert len(states) >= 50000, len(states)
+          assert states and {"match_id", "checkpoint", "date", "venue"} <= set(states[0])
+          print("REBUILT_CHECKPOINT_STATES", len(states))
+          print("COVERAGE_REPORT_KEYS", sorted(coverage)[:20])
+          PY
+      - name: Run the isolated 2025 chronological residual holdout
+        run: |
+          python scripts/research_ground_residual_correction.py --states /tmp/checkpoint_states.json --output /tmp/ground_residual_research.joblib --report /tmp/ground_residual_research_report.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("/tmp/ground_residual_research_report.json").read_text())
+          holdout = report["holdout_2025"]
+          print("HOLDOUT_2025", json.dumps(holdout, sort_keys=True))
+          print("FORMAT_GENDER_INNINGS_SEGMENTS", len(report["by_format_gender_innings"]))
+          print("VENUE_SEGMENTS", len(report["by_venue"]))
+          assert report["research_only"] is True
+          assert report["production_changed"] is False
+          assert report["old_classifier_or_elo_touched"] is False
+          assert holdout["transitions"] >= 500
+          PY
+      - name: Upload isolated holdout report and candidate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ground-residual-2025-holdout
+          path: |
+            /tmp/ground_residual_research_report.json
+            /tmp/ground_residual_research.joblib
+            /tmp/advanced_training_coverage.json
+            /tmp/checkpoint_coverage.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Add holdout decision summary
+        if: always()
+        run: |
+          if [ -s /tmp/ground_residual_research_report.json ]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          r=json.loads(Path("/tmp/ground_residual_research_report.json").read_text())
+          h=r["holdout_2025"]
+          print("## Ground residual research — untouched 2025 holdout")
+          print()
+          print(f"- Transitions: **{h['transitions']:,}**")
+          print(f"- Base MAE: **{h['base_mae_remaining_runs']:.3f} runs**")
+          print(f"- Corrected MAE: **{h['ground_corrected_mae_remaining_runs']:.3f} runs**")
+          print(f"- Delta: **{h['mae_delta_corrected_minus_base']:+.3f} runs** (negative is better)")
+          print(f"- Relative change: **{h['relative_mae_change_pct']:+.2f}%**")
+          print(f"- Format/gender/innings segments: **{len(r['by_format_gender_innings'])}**")
+          print(f"- Venue segments: **{len(r['by_venue'])}**")
+          print()
+          print("Production files and frozen classifier/Elo were not changed by this research run.")
+          PY
+          fi
   build-and-upload:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     needs: validate
