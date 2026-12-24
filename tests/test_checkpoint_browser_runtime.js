@@ -159,7 +159,7 @@ assert.equal(dynamicOneWicket.predicted_runs, 100);
 assert.equal(dynamicFiveWickets.predicted_remaining_runs, 10);
 assert.equal(dynamicFiveWickets.predicted_runs, 80);
 assert.throws(() => runtime.predictInningsScore(projectionBundle, {...dynamicBase, wickets:1}),
-  /state-aware score projection model has not been published yet/);
+  /State-aware score projection model has not been published yet/);
 const noHistoryFallback = runtime.predictInningsScore(projectionBundle, {...state, venue:'Unknown Ground', batting_team:'New Team', bowling_team:'New Opponent'});
 assert.equal(noHistoryFallback.scenario_source, 'model_only_no_matching_history');
 assert.ok(Number.isFinite(noHistoryFallback.predicted_runs));
