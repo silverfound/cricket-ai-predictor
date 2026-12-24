@@ -134,7 +134,7 @@ def _build_historical_record_profiles(frame):
                 "matches": decided, "wins": wins, "losses": decided - wins,
                 "win_rate": round(100.0 * wins / decided, 1),
                 "runs_from": int(keys[-1]), "runs_to": int(keys[-1]) + 9,
-                "wickets": int(keys[-2]), "checkpoint": int(keys[-4]), "innings": int(keys[-5]),
+                "wickets": int(keys[7]), "checkpoint": int(keys[6]), "innings": int(keys[5]),
             }
     return {
         "schema_version": 1, "score_band_width": 20, "checkpoint_run_band_width": 10,
