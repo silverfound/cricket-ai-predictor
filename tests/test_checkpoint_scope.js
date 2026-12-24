@@ -3,9 +3,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('script.js', 'utf8');
-const start = source.indexOf('function checkpointManualScope(');
+const start = source.indexOf('// Keep frontend fixture-scope detection aligned with scripts/checkpoint_scenario_runtime.py.');
 const end = source.indexOf('\nfunction checkpointManualStorageKey', start);
-assert.ok(start >= 0 && end > start, 'checkpointManualScope function must exist');
+assert.ok(start >= 0 && end > start, 'checkpoint scope helpers must exist');
 
 const context = {
   normalizeCricketTeamName(value) {
@@ -14,7 +14,8 @@ const context = {
   },
   canonicalCricketTeamName(value) { return String(value || '').trim(); }
 };
-const classifyScope = vm.runInNewContext('(' + source.slice(start, end) + ')', context);
+vm.runInNewContext(source.slice(start, end) + '\nthis.checkpointManualScope = checkpointManualScope;', context);
+const classifyScope = context.checkpointManualScope;
 
 function classify({format='T20', competition='Sri Lanka in India', team1='India', team2='Sri Lanka', gender='male'}={}) {
   return classifyScope({format_str:format, gender, competition:{title:competition}}, format, competition, {}, team1, team2);
