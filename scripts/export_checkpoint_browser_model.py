@@ -457,7 +457,7 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
                            "test_mae_remaining_runs": projection_mae,
                            "test_rmse_remaining_runs": projection_rmse,
                            "test_metrics_by_innings": projection_by_innings,
-                           "scenario_forecast_validation": scenario_forecast_validation,
+                           "dynamic_state_transition_validation": {"target": "remaining_runs", "current_state_features": ["runs", "wickets", "run_rate", "overs_remaining", "checkpoint"], "future_checkpoint_feature": "target_checkpoint"},
                            "venue_feature_ablation": venue_ablation_validation,
                            "historical_venue_batting_bowling_scenarios": int(len(historical_profiles.get("venue_batting_bowling_scenarios", {}))),
                            "json_parity_max_abs_error": projection_parity_error,
