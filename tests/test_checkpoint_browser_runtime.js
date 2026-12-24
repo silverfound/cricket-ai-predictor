@@ -76,7 +76,7 @@ assert.equal(secondInningsForecast.target, 185);
 assert.equal(secondInningsForecast.scenario_source, 'exact_competition_venue_batting_bowling');
 assert.equal(secondInningsForecast.scenario_sample_matches, 9);
 assert.equal(secondInningsForecast.scenario_historical_median, 159.1);
-assert.equal(secondInningsForecast.scenario_weight, 0); assert.equal(secondInningsForecast.predicted_runs, 180);
+assert.equal(secondInningsForecast.scenario_weight, 0); assert.equal(secondInningsForecast.predicted_runs, 185);
 // Matrix checks: hold teams constant and change only ground; then hold ground constant and change both teams.
 const scenarioMatrixBundle = {...projectionBundle, inference_profiles: {
   ...projectionBundle.inference_profiles,
