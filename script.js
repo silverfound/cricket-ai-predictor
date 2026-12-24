@@ -2263,11 +2263,16 @@ function isCheckpointInternationalTeam(value) {
     return CHECKPOINT_INTERNATIONAL_TEAM_NAMES.has(normalized);
 }
 
+function checkpointVenueLabel(value) {
+    if (value && typeof value === 'object') return String(value.name || value.venue_name || value.ground_name || value.title || value.short_name || '').trim();
+    return String(value || '').trim();
+}
+
 function checkpointManualScope(match, matchType, competitionTitle, payload, team1, team2) {
-    const venueValue = payload?.venue || match?.venue?.name || match?.venue?.venue ||
-        (typeof match?.venue === 'string' ? match.venue : '') ||
-        match?.ground?.name || match?.ground || match?.ground_name || match?.venue_name ||
-        match?.stadium?.name || match?.stadium || match?.stadium_name || '';
+    const venueValue = checkpointVenueLabel(payload?.venue) || checkpointVenueLabel(match?.venue?.name) || checkpointVenueLabel(match?.venue?.venue) ||
+        (typeof match?.venue === 'string' ? checkpointVenueLabel(match.venue) : '') ||
+        checkpointVenueLabel(match?.ground) || checkpointVenueLabel(match?.ground_name) || checkpointVenueLabel(match?.venue_name) ||
+        checkpointVenueLabel(match?.stadium) || checkpointVenueLabel(match?.stadium_name) || '';
     const rawType = String(payload?.format || match?.format_str || match?.match_type ||
         match?.format || match?.match_format || matchType || '').toLowerCase();
     const rawCompetition = String(payload?.competition || competitionTitle ||
@@ -2587,7 +2592,16 @@ async function runManualCheckpointPrediction() {
                 .then(model => { if (model.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser model version mismatch'); return model; });
         }
         const bundle = await window.__checkpointBrowserModelPromise;
-        const venue = String(context.match?.venue?.name || context.match?.venue || '').split(',')[0].trim();
+        const rawVenue = checkpointVenueLabel(context.venue || context.match?.venue?.name || context.match?.venue ||
+            context.match?.ground?.name || context.match?.ground || context.match?.ground_name || context.match?.venue_name);
+        if (!window.__checkpointGroundRegistryPromise) {
+            window.__checkpointGroundRegistryPromise = fetch('data/grounds.json', { cache: 'force-cache' })
+                .then(response => response.ok ? response.json() : null)
+                .then(data => Array.isArray(data?.grounds) ? data.grounds : [])
+                .catch(() => []);
+        }
+        const groundRegistry = await window.__checkpointGroundRegistryPromise;
+        const venue = window.CatBoostJsonRuntime.normalizeVenueName(rawVenue, groundRegistry) || rawVenue;
         const season = String(context.match?.season || (context.match?.timestamp_start ? new Date(Number(context.match.timestamp_start) * 1000).getUTCFullYear() : new Date().getUTCFullYear()));
         const bowlingTeam = battingTeam === context.team1 ? context.team2 : context.team1;
         const canonical = value => typeof canonicalCricketTeamName === 'function' ? (canonicalCricketTeamName(value) || value) : value;
