@@ -119,20 +119,6 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(features["team_win_12m"], 1.0)
         self.assertAlmostEqual(features["team_run_rate_3y"], 7.0)
 
-    def test_time_windows_are_strictly_pre_match_and_separate(self):
-        from scripts.cricsheet_features import _time_window_features
-        rows = [
-            {"date": "2021-01-01", "win": 1, "run_rate": 7.0},
-            {"date": "2024-06-01", "win": 0, "run_rate": 5.0},
-            {"date": "2025-01-01", "win": 1, "run_rate": 9.0},
-        ]
-        features = _time_window_features("team", rows, "2025-06-01")
-        self.assertEqual(features["team_matches_12m"], 1)
-        self.assertEqual(features["team_matches_3y"], 2)
-        self.assertEqual(features["team_matches_5y"], 3)
-        self.assertEqual(features["team_win_12m"], 1.0)
-        self.assertAlmostEqual(features["team_run_rate_3y"], 7.0)
-
     def test_hundred_match_format_is_separate_and_uses_five_ball_sets(self):
         from scripts.cricsheet_features import extract_match_summary, _team_match_stats
         innings = []
