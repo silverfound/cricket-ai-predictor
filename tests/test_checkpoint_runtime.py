@@ -122,6 +122,21 @@ class CheckpointRuntimeTests(unittest.TestCase):
         })
         self.assertEqual(result, ("THE_HUNDRED", "The Hundred", "female"))
 
+    def test_additional_womens_t20_leagues_are_supported(self):
+        competitions = [
+            "T20 Blaze", "Charlotte Edwards Cup", "FairBreak Invitational Tournament",
+            "Women's Super Smash", "Women's T20 Blast", "Women's T20 Challenge",
+        ]
+        for competition in competitions:
+            with self.subTest(competition=competition):
+                result = _fixture_scope({
+                    "format_str": "T20", "competition": {"title": competition},
+                    "gender": "female", "teama": {"name": "Women Team A"},
+                    "teamb": {"name": "Women Team B"},
+                })
+                self.assertEqual(result[0], "T20_LEAGUE")
+                self.assertEqual(result[2], "female")
+
     def test_womens_international_formats_keep_female_scope(self):
         odi = _fixture_scope({
             "format_str": "ODI", "competition": {"title": "ICC Women's Cricket World Cup"},
