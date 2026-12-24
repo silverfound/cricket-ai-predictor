@@ -125,6 +125,18 @@ class CricketIdentityTests(unittest.TestCase):
         self.assertEqual(result["format"], "T20I")
         self.assertEqual(result["venue"], "Barabati Stadium")
 
+    def test_short_womens_league_alias_sets_female_scope(self):
+        result = resolve_match_identity(self.fixture(
+            competition="WPL", team1="Mumbai Indians", team2="Delhi Capitals"
+        ))
+        self.assertEqual(result["competition"], "Women's Premier League")
+        self.assertEqual(result["gender"], "female")
+        result = resolve_match_identity(self.fixture(
+            competition="WBBL", team1="Sydney Sixers", team2="Melbourne Stars"
+        ))
+        self.assertEqual(result["competition"], "Women's Big Bash League")
+        self.assertEqual(result["gender"], "female")
+
     def test_team_gender_does_not_mix_womens_and_mens_fixtures(self):
         result = resolve_match_identity(self.fixture(
             team1="India Women", team2="Sri Lanka Women", competition="Women's T20 World Cup"
