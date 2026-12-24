@@ -67,14 +67,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p /tmp/checkpoint-runtime
-          if gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
-              --pattern "checkpoint_scenario_candidate.joblib" --dir /tmp/checkpoint-runtime --clobber \\
-            && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
-              --pattern "checkpoint_scenario_report.json" --dir /tmp/checkpoint-runtime --clobber \\
-            && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
-              --pattern "checkpoint_scenario_browser.json.gz" --dir /tmp/checkpoint-runtime --clobber; then
-            gzip -dc /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz \\
-              > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
+          if gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --pattern "checkpoint_scenario_candidate.joblib" --dir /tmp/checkpoint-runtime --clobber && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --pattern "checkpoint_scenario_report.json" --dir /tmp/checkpoint-runtime --clobber && gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --pattern "checkpoint_scenario_browser.json.gz" --dir /tmp/checkpoint-runtime --clobber; then
+            gzip -dc /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
             test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
             test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
             test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
