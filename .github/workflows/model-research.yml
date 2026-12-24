@@ -2,9 +2,11 @@ name: Checkpoint scenario model training
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 concurrency:
-  group: cricket-pages-refresh
+  group: checkpoint-model-research-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
