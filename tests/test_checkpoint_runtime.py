@@ -48,6 +48,9 @@ class CheckpointRuntimeTests(unittest.TestCase):
         venue = profiles["venue_score_bands"]["T20I|male|Sharjah"]
         band = next(item for item in venue if item["score_from"] == 180)
         self.assertEqual(band["matches"], 3)
+        self.assertEqual(band["score_to"], 189)
+        self.assertEqual(band["first_date"], "2025-01-01")
+        self.assertEqual(band["last_date"], "2025-01-01")
         matchup = profiles["venue_matchup_score_bands"]["T20I|male|Sharjah|Pakistan|India"]
         self.assertEqual(matchup[0]["defended"], 2)
         checkpoint = next(item for item in profiles["checkpoint_states"].values() if item["innings"] == 1)
