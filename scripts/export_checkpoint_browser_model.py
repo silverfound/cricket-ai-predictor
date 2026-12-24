@@ -332,7 +332,7 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
         "probability_semantics": "Calibrated batting-side match-win probability for the supplied completed-over checkpoint state.",
         "source_scope": "International ODI, International T20, verified Cricsheet-covered T20 leagues, and The Hundred (100-ball) as a separate format.",
         "adaptive_era_features": {
-            "time_windows": ["12m", "3y", "5y"],
+            "time_windows": ["3m", "6m", "9m", "12m", "2y", "3y", "5y"],
             "signals": ["team recent form", "competition-specific form", "format and competition scoring environment"],
             "weighting": "Learned by chronological CatBoost training and holdout evaluation; no hand-set historical-reputation weights.",
             "format_isolation": "Format and gender remain separate in every history key."
