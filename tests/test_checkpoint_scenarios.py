@@ -161,6 +161,24 @@ class CheckpointScenarioDataTests(unittest.TestCase):
         self.assertEqual(final_balls, 100)
         self.assertEqual(CHECKPOINTS["THE_HUNDRED"], (5, 10, 15, 20))
 
+    def test_mens_and_womens_elo_histories_are_isolated(self):
+        from scripts.cricsheet_features import build_chronological_training_rows
+        common = {
+            "teams": ["Same Team A", "Same Team B"], "format": "T20I",
+            "competition": "International T20", "venue": "Ground", "innings": [],
+            "toss_winner": "", "toss_decision": "",
+        }
+        matches = [
+            {**common, "match_id": "men-1", "date": "2025-01-01",
+             "gender": "male", "winner": "Same Team A"},
+            {**common, "match_id": "women-1", "date": "2025-01-02",
+             "gender": "female", "winner": "Same Team B"},
+        ]
+        rows = build_chronological_training_rows(matches)
+        female = next(row for row in rows if row["gender"] == "female")
+        self.assertEqual(female["team1_elo"], 1500.0)
+        self.assertEqual(female["team2_elo"], 1500.0)
+
     def test_elo_probability_is_separate_and_directionally_correct(self):
         frame = pd.DataFrame([
             {"batting_elo": 1600, "bowling_elo": 1500},
