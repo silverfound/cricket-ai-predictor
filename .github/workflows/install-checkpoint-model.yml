@@ -40,25 +40,18 @@ jobs:
             exit 1
           fi
           mkdir -p /tmp/checkpoint-runtime
-          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \\
-            --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
           test -s /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib
           test -s /tmp/checkpoint-runtime/checkpoint_scenario_report.json
           test -s /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
-          gzip -9 -c /tmp/checkpoint-runtime/checkpoint_scenario_browser.json \\
-            > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz
+          gzip -9 -c /tmp/checkpoint-runtime/checkpoint_scenario_browser.json > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz
       - name: Publish stable model release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! gh release view checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \\
-              --title "Checkpoint scenario model v1" \\
-              --notes "One-time trained model package for production inference. Training is not part of the 15-minute API refresh workflow."
+            gh release create checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --title "Checkpoint scenario model v1" --notes "One-time trained model package for production inference. Training is not part of the 15-minute API refresh workflow."
           fi
-          gh release upload checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --clobber \\
-            /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib \\
-            /tmp/checkpoint-runtime/checkpoint_scenario_report.json \\
-            /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz
+          gh release upload checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --clobber /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib /tmp/checkpoint-runtime/checkpoint_scenario_report.json /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz
           gh release view checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
