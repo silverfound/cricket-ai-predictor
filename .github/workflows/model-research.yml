@@ -2,8 +2,6 @@ name: Checkpoint scenario model training
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
 
 concurrency:
   group: checkpoint-model-research-${{ github.ref }}
@@ -42,10 +40,12 @@ jobs:
       - name: Restore reusable Cricsheet archive cache
         uses: actions/cache@v4
         with:
-          path: /tmp/cricsheet-cache
+          path: |
+            /tmp/cricsheet-cache
+            /tmp/advanced_training_matches.json
+            /tmp/advanced_training_coverage.json
           key: cricsheet-${{ hashFiles('data/model_scope.json') }}-v1
           restore-keys: |
-            cricsheet-
 
       - name: Download only in-scope Cricsheet history
         run: |
