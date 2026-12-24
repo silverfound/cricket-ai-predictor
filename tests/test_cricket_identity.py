@@ -73,6 +73,19 @@ class CricketIdentityTests(unittest.TestCase):
         })
         self.assertIn("format", result["missing"])
 
+    def test_franchise_teams_can_identify_league_without_series_title(self):
+        result = resolve_match_identity(self.fixture(
+            competition="Season 2026", team1="Mumbai Indians", team2="Chennai Super Kings"
+        ))
+        self.assertEqual(result["competition"], "Indian Premier League")
+        self.assertEqual(result["competition_type"], "franchise_league")
+        result = resolve_match_identity(self.fixture(
+            competition="Season 2026", team1="Mumbai Indians Women",
+            team2="Delhi Capitals Women"
+        ))
+        self.assertEqual(result["competition"], "Women's Premier League")
+        self.assertEqual(result["competition_type"], "franchise_league")
+
     def test_unknown_competition_is_not_mislabeled_as_domestic_or_rejected(self):
         result = resolve_match_identity(self.fixture(
             competition="Regional T20 Invitational", team1="City A", team2="City B"
