@@ -181,7 +181,7 @@ def _ground_index() -> dict[str, str]:
         data = json.loads(GROUND_REGISTRY_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    index = {}
+    candidates: dict[str, set[str]] = {}
     for ground in data.get("grounds", []):
         canonical = _clean(ground.get("name"))
         if not canonical:
@@ -189,8 +189,10 @@ def _ground_index() -> dict[str, str]:
         for label in (canonical, *(ground.get("aliases") or [])):
             key = _norm(label)
             if key:
-                index[key] = canonical
-    return index
+                candidates.setdefault(key, set()).add(canonical)
+    # Ambiguous aliases are intentionally omitted rather than mapped to an
+    # arbitrary ground. The provider's full name is preserved as unknown.
+    return {key: next(iter(names)) for key, names in candidates.items() if len(names) == 1}
 
 GROUND_INDEX = _ground_index()
 
