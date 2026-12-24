@@ -106,12 +106,9 @@ def build_checkpoint_dataset(matches):
     """Return per-checkpoint states plus team/competition coverage."""
     scope = load_scope()
     allowed = set(scope["existing_t20_leagues"])
-    sources = [
-        ("ODI International", scope["formats"]["odi"]["source_archive"], None),
-        ("T20 International", scope["formats"]["t20_international"]["source_archive"], None),
-        ("The Hundred", scope["formats"]["the_hundred"]["source_archive"], "The Hundred"),
-        *[(name, archive, name) for name, archive in scope["existing_t20_leagues"].items()],
-    ]
+    # The downloader and checkpoint builder share the same single master ZIP.
+    # Competition/gender/format filtering is performed by extract_match_summary.
+    sources = [("Cricsheet complete JSON history", scope.get("master_archive", "all_json.zip"), None)]
     match_index = {(m["match_id"], m["date"], tuple(m["teams"]), m["format"], m["competition"]): m for m in matches}
     # Reuse the existing chronological, same-day-safe team/venue history builder.
     pre_match = {
