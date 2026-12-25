@@ -73,14 +73,13 @@ def collect_hundred_matches():
 def build_hundred_states():
     matches, excluded = collect_hundred_matches()
 
-    # The existing builder reads an archive internally. In this isolated process,
-    # redirect that one read to hnd_json.zip; its match index contains Hundred only.
-    original_fetch_archive = checkpoint_scenario_data.fetch_archive
-    checkpoint_scenario_data.fetch_archive = lambda _archive_name: fetch_archive("hnd_json.zip")
-    try:
-        states, coverage = checkpoint_scenario_data.build_checkpoint_dataset(matches)
-    finally:
-        checkpoint_scenario_data.fetch_archive = original_fetch_archive
+    # Re-read the dedicated Hundred archive with an explicit competition label.
+    # This avoids depending on inconsistent/blank event.name fields in source JSON.
+    states, coverage = checkpoint_scenario_data.build_checkpoint_dataset(
+        matches,
+        source_archive_name="hnd_json.zip",
+        source_competition="The Hundred",
+    )
 
     formats = {str(row.get("format")) for row in states}
     if formats != {"THE_HUNDRED"}:
