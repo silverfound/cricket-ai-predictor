@@ -1,6 +1,7 @@
 import unittest
 
 # Regression coverage for independent player-history display.
+import numpy as np
 import pandas as pd
 
 from scripts.export_checkpoint_browser_model import _build_historical_record_profiles
@@ -15,6 +16,18 @@ class DummyClassifier:
     def predict_proba(self, frame):
         self.last_frame = frame.copy()
         return [[0.35, 0.65]]
+
+
+class DummyHundredClassifier(DummyClassifier):
+    feature_names_ = [
+        "format", "innings", "checkpoint", "runs", "wickets", "run_rate",
+        "overs_remaining", "target", "runs_required", "required_rate",
+    ]
+
+
+class DummyCalibrator:
+    def predict_proba(self, logits):
+        return np.asarray([[0.35, 0.65]], dtype=float)
 
 
 class CheckpointRuntimeTests(unittest.TestCase):
@@ -217,6 +230,10 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(competition, "The Hundred")
         self.assertEqual(gender, "female")
         artifact = self.artifact()
+        # The Hundred intentionally uses its own state-only baseline model and
+        # calibrator; provide that validated artifact contract in this fixture.
+        artifact["baseline_classifier"] = DummyHundredClassifier()
+        artifact["baseline_calibrator"] = DummyCalibrator()
         common = dict(
             fmt=fmt, gender=gender, competition=competition, venue="Lord's",
             batting_team="London Spirit", bowling_team="Oval Invincibles", season=2026,
