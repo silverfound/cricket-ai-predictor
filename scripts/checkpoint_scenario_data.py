@@ -102,13 +102,16 @@ def _raw_innings_snapshots(raw_innings, fmt, balls_per_over):
     return snapshots, score, min(MAX_WICKETS, wickets), legal_balls
 
 
-def build_checkpoint_dataset(matches):
+def build_checkpoint_dataset(matches, source_archive_name=None, source_competition=None):
     """Return per-checkpoint states plus team/competition coverage."""
     scope = load_scope()
     allowed = set(scope["existing_t20_leagues"])
     # The downloader and checkpoint builder share the same single master ZIP.
     # Competition/gender/format filtering is performed by extract_match_summary.
-    sources = [("Cricsheet complete JSON history", scope.get("master_archive", "all_json.zip"), None)]
+    if source_archive_name:
+        sources = [("Cricsheet dedicated archive", source_archive_name, source_competition)]
+    else:
+        sources = [("Cricsheet complete JSON history", scope.get("master_archive", "all_json.zip"), None)]
     match_index = {(m["match_id"], m["date"], tuple(m["teams"]), m["format"], m["competition"]): m for m in matches}
     # Reuse the existing chronological, same-day-safe team/venue history builder.
     pre_match = {
