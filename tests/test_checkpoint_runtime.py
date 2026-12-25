@@ -17,6 +17,18 @@ class DummyClassifier:
         return [[0.35, 0.65]]
 
 
+class DummyHundredClassifier(DummyClassifier):
+    feature_names_ = [
+        "format", "innings", "checkpoint", "runs", "wickets", "run_rate",
+        "overs_remaining", "target", "runs_required", "required_rate",
+    ]
+
+
+class DummyCalibrator:
+    def predict_proba(self, logits):
+        return [[0.35, 0.65]]
+
+
 class CheckpointRuntimeTests(unittest.TestCase):
     def artifact(self):
         return {
@@ -217,6 +229,10 @@ class CheckpointRuntimeTests(unittest.TestCase):
         self.assertEqual(competition, "The Hundred")
         self.assertEqual(gender, "female")
         artifact = self.artifact()
+        # The Hundred intentionally uses its own state-only baseline model and
+        # calibrator; provide that validated artifact contract in this fixture.
+        artifact["baseline_classifier"] = DummyHundredClassifier()
+        artifact["baseline_calibrator"] = DummyCalibrator()
         common = dict(
             fmt=fmt, gender=gender, competition=competition, venue="Lord's",
             batting_team="London Spirit", bowling_team="Oval Invincibles", season=2026,
