@@ -1,8 +1,9 @@
-name: Validate isolated Hundred pipeline
+name: Hundred isolated end-to-end validation
 
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches:
+      - research/conditional-ground-residual-correction
     paths:
       - ".github/workflows/hundred-only-validation.yml"
       - "scripts/prepare_hundred_checkpoint_data.py"
@@ -18,10 +19,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: hundred-isolated-end-to-end
+  cancel-in-progress: false
+
 jobs:
-  hundred-only-validation:
+  hundred-only-end-to-end:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 90
     env:
       PYTHONUNBUFFERED: "1"
       CRICSHEET_CACHE_DIR: /tmp/cricsheet-cache
@@ -32,13 +37,25 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: requirements.txt
+
       - name: Install research dependencies
         run: python -m pip install -r requirements.txt
-      - name: Validate Hundred-only source and tests
+
+      - name: Validate source syntax and Hundred-only unit tests
         run: |
           python -m py_compile scripts/prepare_hundred_checkpoint_data.py scripts/train_hundred_checkpoint.py scripts/train_checkpoint_scenarios.py scripts/checkpoint_scenario_data.py
           python -m unittest discover -s tests -p 'test_hundred_only_training.py' -v
-      - name: Build isolated Hundred checkpoint dataset (no model training)
+
+      - name: Verify frozen production model artifacts before experiment
+        run: |
+          set -euo pipefail
+          test "$(git hash-object cricket_ensemble_modern.joblib)" = "e6d7ba073174ddbafaa504c090702483063649a2"
+          test "$(git hash-object latest_elo_ratings.joblib)" = "ba9b707b9bb4915e812fd3b310616059154b0bf5"
+          test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
+          test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
+          echo "OLD_MODEL_ARTIFACTS_VERIFIED_BEFORE=YES"
+
+      - name: Build isolated Hundred checkpoint dataset
         run: |
           python scripts/prepare_hundred_checkpoint_data.py --states /tmp/hundred_checkpoint_states.json --coverage /tmp/hundred_checkpoint_coverage.json
           python - <<'PY'
@@ -52,17 +69,46 @@ jobs:
           assert {str(row.get("gender", "")).lower() for row in states} == {"male", "female"}
           assert {int(row.get("checkpoint", -1)) for row in states} == {5, 10, 15, 20}
           print("VERIFIED_HUNDRED_STATES", len(states))
-          print("GENDERS", json.dumps(dict(Counter(row["gender"] for row in states)), sort_keys=True))
-          print("CHECKPOINT_UNITS", json.dumps(dict(Counter(row["checkpoint"] for row in states)), sort_keys=True))
-          print("MODEL_TRAINING", "NOT STARTED")
+          print("ACCEPTED_HUNDRED_MATCHES", coverage["accepted_hundred_matches"])
+          print("GENDERS", json.dumps(dict(Counter(str(row["gender"]).lower() for row in states)), sort_keys=True))
+          print("CHECKPOINT_UNITS", json.dumps(dict(Counter(int(row["checkpoint"]) for row in states)), sort_keys=True))
+          print("OTHER_FORMATS", 0)
           PY
-      - name: Upload isolated Hundred data and coverage
+
+      - name: Train and evaluate isolated Hundred candidate only
+        run: |
+          python scripts/train_hundred_checkpoint.py --input /tmp/hundred_checkpoint_states.json --model /tmp/the_hundred_checkpoint_candidate.joblib --report /tmp/the_hundred_checkpoint_report.json --minimum-split-states 50
+          test -s /tmp/the_hundred_checkpoint_candidate.joblib
+          test -s /tmp/the_hundred_checkpoint_report.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("/tmp/the_hundred_checkpoint_report.json").read_text())
+          assert report.get("training_format") == "THE_HUNDRED", report.get("training_format")
+          print("TRAINING_FORMAT", report["training_format"])
+          print("CHRONOLOGICAL_SPLIT", json.dumps(report.get("chronological_split", {}), sort_keys=True))
+          print("PRODUCTION_READY", report.get("production_ready"))
+          print("OLD_MODEL_RETRAINED", "NO")
+          PY
+
+      - name: Re-verify frozen production model artifacts after experiment
+        run: |
+          set -euo pipefail
+          test "$(git hash-object cricket_ensemble_modern.joblib)" = "e6d7ba073174ddbafaa504c090702483063649a2"
+          test "$(git hash-object latest_elo_ratings.joblib)" = "ba9b707b9bb4915e812fd3b310616059154b0bf5"
+          test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
+          test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
+          echo "OLD_MODEL_ARTIFACTS_VERIFIED_AFTER=YES"
+
+      - name: Upload Hundred dataset, candidate, and evaluation report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: hundred-only-checkpoint-data
+          name: hundred-isolated-end-to-end-results
           path: |
             /tmp/hundred_checkpoint_states.json
             /tmp/hundred_checkpoint_coverage.json
+            /tmp/the_hundred_checkpoint_candidate.joblib
+            /tmp/the_hundred_checkpoint_report.json
           if-no-files-found: warn
           retention-days: 30
