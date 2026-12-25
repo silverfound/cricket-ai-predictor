@@ -341,19 +341,41 @@ def _team_name(value):
 
 
 def _probability(artifact, row):
-    frame = pd.DataFrame([row], columns=CATEGORICAL + DYNAMIC_NUMERIC + PROFILE_NUMERIC)
-    for name in CATEGORICAL:
-        frame[name] = frame[name].fillna("__UNKNOWN__").astype(str)
-    for name in DYNAMIC_NUMERIC + PROFILE_NUMERIC:
-        frame[name] = pd.to_numeric(frame[name], errors="coerce").fillna(-1.0)
-    model = artifact["classifier"]
-    model_features = list(artifact.get("categorical_features", [])) + list(artifact.get("numeric_features", []))
-    # The trained schema order is categorical fields followed by numeric fields.
-    frame = frame.reindex(columns=model_features)
+    # The Hundred uses its independently validated state-only baseline for win
+    # probability. Other formats continue using the existing team-context model.
+    if row.get("format") == "THE_HUNDRED":
+        model = artifact.get("baseline_classifier")
+        calibrator = artifact.get("baseline_calibrator")
+        if model is None or calibrator is None:
+            raise ValueError("The Hundred baseline classifier/calibrator is missing from the candidate artifact.")
+        model_features = list(getattr(model, "feature_names_", []) or [])
+        expected = {
+            "format", "innings", "checkpoint", "runs", "wickets", "run_rate",
+            "overs_remaining", "target", "runs_required", "required_rate",
+        }
+        if set(model_features) != expected or len(model_features) != len(expected):
+            raise ValueError("The Hundred baseline feature schema does not match the validated 10-feature contract.")
+        frame = pd.DataFrame([{name: row.get(name) for name in model_features}], columns=model_features)
+        frame["format"] = frame["format"].fillna("__UNKNOWN__").astype(str)
+        numeric_features = [name for name in model_features if name != "format"]
+        for name in numeric_features:
+            frame[name] = pd.to_numeric(frame[name], errors="coerce").fillna(-1.0)
+    else:
+        frame = pd.DataFrame([row], columns=CATEGORICAL + DYNAMIC_NUMERIC + PROFILE_NUMERIC)
+        for name in CATEGORICAL:
+            frame[name] = frame[name].fillna("__UNKNOWN__").astype(str)
+        for name in DYNAMIC_NUMERIC + PROFILE_NUMERIC:
+            frame[name] = pd.to_numeric(frame[name], errors="coerce").fillna(-1.0)
+        model = artifact["classifier"]
+        calibrator = artifact.get("win_probability_calibrator")
+        model_features = list(artifact.get("categorical_features", [])) + list(artifact.get("numeric_features", []))
+        # The trained schema order is categorical fields followed by numeric fields.
+        frame = frame.reindex(columns=model_features)
+
     raw = float(np.asarray(model.predict_proba(frame), dtype=float)[:, 1][0])
-    calibrator = artifact.get("win_probability_calibrator")
     if calibrator is not None:
-        raw = float(calibrator.predict_proba(np.log(np.clip(raw, 1e-6, 1-1e-6) / np.clip(1-raw, 1e-6, 1)).reshape(1, 1))[:, 1][0])
+        logit = np.log(np.clip(raw, 1e-6, 1-1e-6) / np.clip(1-raw, 1e-6, 1))
+        raw = float(calibrator.predict_proba(logit.reshape(1, 1))[:, 1][0])
     return float(np.clip(raw, 0.0, 1.0))
 
 
