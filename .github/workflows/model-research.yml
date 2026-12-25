@@ -1,6 +1,9 @@
 name: Checkpoint scenario model training
 
 on:
+  push:
+    branches:
+      - fix/hundred-runtime-test-fixture
   workflow_dispatch:
     inputs:
       full_retrain:
