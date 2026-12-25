@@ -1,6 +1,7 @@
 import unittest
 
 # Regression coverage for independent player-history display.
+import numpy as np
 import pandas as pd
 
 from scripts.export_checkpoint_browser_model import _build_historical_record_profiles
@@ -26,7 +27,7 @@ class DummyHundredClassifier(DummyClassifier):
 
 class DummyCalibrator:
     def predict_proba(self, logits):
-        return [[0.35, 0.65]]
+        return np.asarray([[0.35, 0.65]], dtype=float)
 
 
 class CheckpointRuntimeTests(unittest.TestCase):
