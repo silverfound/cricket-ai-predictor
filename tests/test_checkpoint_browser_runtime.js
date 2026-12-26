@@ -230,23 +230,6 @@ const compactHundredForecast = runtime.predictInningsScore(compactHundredProject
 assert.equal(compactHundredForecast.feature_vector[2], 70);
 assert.equal(compactHundredForecast.predicted_remaining_runs, 10);
 assert.equal(compactHundredForecast.predicted_runs, 80);
-const femaleT20IHeadBundle = {
-  ...dynamicProjectionBundle,
-  female_t20i_innings_score_projection: {
-    component_type: 'female_t20i_checkpoint_projection',
-    features: { count: 3, categorical_indices: {}, numeric_indices: { runs: 0, wickets: 1, target_checkpoint: 2 } },
-    model: { features_info: { float_features: [{feature_index:0},{feature_index:1},{feature_index:2}] }, scale_and_bias: [1,[0]],
-      oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:0,border:50}], leaf_values: [40,60] }] }
-  }
-};
-const femaleT20IState = { ...dynamicBase, fmt:'T20I', format:'T20I', gender:'female', runs:70, target_checkpoint:20 };
-const femaleT20IForecast = runtime.predictInningsScore(femaleT20IHeadBundle, femaleT20IState);
-assert.equal(femaleT20IForecast.predicted_remaining_runs, 60);
-assert.equal(femaleT20IForecast.predicted_runs, 130);
-const maleT20IForecast = runtime.predictInningsScore(femaleT20IHeadBundle, {...femaleT20IState, gender:'male'});
-assert.equal(maleT20IForecast.predicted_remaining_runs, 10);
-const femaleLeagueForecast = runtime.predictInningsScore(femaleT20IHeadBundle, {...femaleT20IState, fmt:'T20_LEAGUE'});
-assert.equal(femaleLeagueForecast.predicted_remaining_runs, 10);
 console.log('Checkpoint browser feature and probability tests passed');
 
 // Regression: Women's T20I must use the same shared projection head, not a
