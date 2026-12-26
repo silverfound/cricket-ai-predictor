@@ -20,6 +20,7 @@ on:
       - "scripts/update_checkpoint_ground_component.py"
       - "scripts/export_checkpoint_browser_model.py"
       - "scripts/train_hundred_browser_final_projection.py"
+      - "scripts/export_checkpoint_browser_model.py"
       - "requirements.txt"
 
 permissions:
