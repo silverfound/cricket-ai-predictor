@@ -153,7 +153,10 @@
   }
   function predictInningsScore(bundle, state) {
     if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
-    const projection = bundle.innings_score_projection;
+    const requestedFormat = String(state.fmt || state.format || '');
+    const projection = requestedFormat === 'THE_HUNDRED' && bundle.hundred_innings_score_projection
+      ? bundle.hundred_innings_score_projection
+      : bundle.innings_score_projection;
     if (!projection || !projection.model || !projection.features) throw new Error('Automatic innings score projection model is not included in this browser bundle');
     if (state.target_checkpoint == null) {
       // Backward-compatible pre-match projection for older callers. Live forecast
