@@ -2523,6 +2523,17 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         document.getElementById('manual-cp-target').value = String(targetValue);
         runManualCheckpointPrediction();
     };
+    const manualTargetEl = document.getElementById('manual-cp-target');
+    if (manualTargetEl) manualTargetEl.onchange = () => {
+        const targetValue = Number(manualTargetEl.value);
+        if (!Number.isInteger(targetValue) || targetValue < 1) return;
+        const first = tossDecisionEl?.value === 'bat' ? tossWinnerEl?.value : (tossWinnerEl?.value === team1 ? team2 : team1);
+        inningsEl.value = '2'; updateOrder(); battingEl.value = first === team1 ? team2 : team1;
+        document.getElementById('manual-cp-checkpoint').value = '0';
+        document.getElementById('manual-cp-runs').value = '0';
+        document.getElementById('manual-cp-wickets').value = '0';
+        runManualCheckpointPrediction();
+    };
     if (tossWinnerEl) {
         const previous = tossWinnerEl.onchange;
         tossWinnerEl.onchange = function (...args) {
@@ -2650,7 +2661,7 @@ async function runManualCheckpointPrediction() {
     updateAutomaticInningsForecast(context, forecastFirstBatting, tossWinner, tossDecision,
         'manual-checkpoint-' + String(context.matchId || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_'), manual);
     result.innerHTML = '<div style="border:1px solid #334155;border-radius:7px;padding:9px;background:#0b1423;">' +
-            '<b style="color:#7dd3fc;">New AI Model — Manual checkpoint</b>' +
+            '<b style="color:#7dd3fc;">' + (inningsBreakState ? 'Innings-break team prediction — provisional 0/0 estimate' : 'New AI Model — Manual checkpoint') + '</b>' +
             '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:8px;"><span>' + escapeScenarioText(battingTeam) +
             '<br><b style="font-size:19px;color:#00ffcc;">' + prediction.batting_team_probability.toFixed(2) + '%</b></span>' +
             '<span style="text-align:right;">' + escapeScenarioText(bowlingTeam) +
