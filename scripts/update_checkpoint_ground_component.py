@@ -65,84 +65,6 @@ def _sha256_json(value):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def train_female_t20i_projection(transitions, pooled_test_predictions, pooled_test_frame):
-    """Train an isolated Women's T20I score head; never touches the winner classifier."""
-    subset = transitions[
-        transitions["format"].astype(str).eq("T20I") &
-        transitions["gender"].astype(str).str.lower().eq("female")
-    ].copy()
-    train = subset["date"] < pd.Timestamp("2025-01-01")
-    test = subset["date"] >= pd.Timestamp("2025-01-01")
-    counts = {
-        "female_t20i_train_transitions": int(train.sum()),
-        "female_t20i_test_transitions": int(test.sum()),
-        "female_t20i_test_matches": int(subset.loc[test, "match_id"].nunique()),
-    }
-    if counts["female_t20i_train_transitions"] < 300 or counts["female_t20i_test_transitions"] < 100 or counts["female_t20i_test_matches"] < 20:
-        raise RuntimeError(f"Insufficient female T20I chronological data for a dedicated head: {counts}")
-    vectorizer = DictVectorizer(sparse=True, sort=True)
-    x_train = vectorizer.fit_transform([_projection_row_dict(r) for r in subset.loc[train].to_dict("records")])
-    x_test = vectorizer.transform([_projection_row_dict(r) for r in subset.loc[test].to_dict("records")])
-    names = vectorizer.get_feature_names_out().tolist()
-    y_train = pd.to_numeric(subset.loc[train, "remaining_runs"], errors="coerce").to_numpy(float)
-    y_test = pd.to_numeric(subset.loc[test, "remaining_runs"], errors="coerce").to_numpy(float)
-    model = CatBoostRegressor(iterations=700, depth=7, learning_rate=0.035,
-        loss_function="RMSE", eval_metric="MAE", l2_leaf_reg=6,
-        random_seed=314, verbose=False, allow_writing_files=False, thread_count=-1)
-    model.fit(Pool(x_train, y_train, feature_names=names))
-    predictions = np.maximum(0.0, model.predict(x_test))
-    errors = np.abs(y_test - predictions)
-    with tempfile.TemporaryDirectory() as directory:
-        path = Path(directory) / "female_t20i_projection.json"
-        model.save_model(str(path), format="json")
-        model_json = json.loads(path.read_text(encoding="utf-8"))
-    info = model_json.get("features_info") or {}
-    if info.get("categorical_features") or info.get("ctrs"):
-        raise RuntimeError("Women's T20I projection contains unsupported categorical CatBoost features")
-    sample = x_test[:min(128, x_test.shape[0])].toarray()
-    parity = np.asarray([_json_raw_probability(model_json, row) for row in sample])
-    parity_error = float(np.max(np.abs(model.predict(x_test[:len(sample)]) - parity))) if len(sample) else 0.0
-    if parity_error > 1e-8:
-        raise RuntimeError(f"Women's T20I projection JSON parity failed: {parity_error}")
-    cat, num = {}, {}
-    for feature, index in vectorizer.vocabulary_.items():
-        if feature.startswith("cat|"):
-            _, name, value = feature.split("|", 2)
-            cat.setdefault(name, {})[value] = int(index)
-        elif feature.startswith("num|"):
-            num[feature[4:]] = int(index)
-    holdout = subset.loc[test].reset_index(drop=True)
-    pooled_mask = (
-        pooled_test_frame["format"].astype(str).eq("T20I") &
-        pooled_test_frame["gender"].astype(str).str.lower().eq("female")
-    ).to_numpy()
-    pooled_predictions = np.maximum(0.0, np.asarray(pooled_test_predictions, dtype=float)[pooled_mask])
-    if len(pooled_predictions) != len(y_test):
-        raise RuntimeError("Pooled-vs-Women's T20I holdout rows are not aligned")
-    pooled_mae = float(np.mean(np.abs(y_test - pooled_predictions)))
-    by_checkpoint = {}
-    for checkpoint in (6, 10, 15, 20):
-        mask = pd.to_numeric(holdout["target_checkpoint"], errors="coerce").eq(checkpoint).to_numpy()
-        if mask.any():
-            by_checkpoint[str(checkpoint)] = {
-                "transitions": int(mask.sum()),
-                "mae_remaining_runs": float(np.mean(errors[mask])),
-                "rmse_remaining_runs": float(np.sqrt(np.mean(errors[mask] ** 2))),
-            }
-    return {
-        "component_type": "female_t20i_checkpoint_projection",
-        "format": "T20I", "gender": "female",
-        "features": {"count": len(names), "categorical_indices": cat, "numeric_indices": num},
-        "model": model_json,
-        "validation": {**counts, "chronological_split": "train before 2025-01-01; test from 2025-01-01",
-            "mae_remaining_runs": float(np.mean(errors)),
-            "rmse_remaining_runs": float(np.sqrt(np.mean((y_test - predictions) ** 2))),
-            "by_target_checkpoint": by_checkpoint, "json_parity_max_abs_error": parity_error,
-            "pooled_baseline_mae_remaining_runs_same_holdout": pooled_mae,
-            "mae_improvement_vs_pooled_baseline": pooled_mae - float(np.mean(errors))}
-    }
-
-
 def train_projection_component(frame, output_path):
     """Fit only the new within-innings remaining-runs projection component."""
     transitions = _projection_transition_rows(frame)
@@ -227,10 +149,8 @@ def train_projection_component(frame, output_path):
     )
     venue_ablation = _venue_ablation(x_test, feature_names, projection_model, y_test)
 
-    female_t20i_component = train_female_t20i_projection(transitions, np.maximum(0.0, projection_model.predict(x_test)), transitions.loc[test].reset_index(drop=True))
     component = {
         "component_type": "checkpoint_state_to_future_checkpoint_projection",
-        "female_t20i_projection": female_t20i_component,
         "features": {
             "count": len(feature_names),
             "categorical_indices": categorical_indices,
@@ -302,10 +222,6 @@ def merge_ground_component(browser_model, generated_profiles, historical_records
     profiles["historical_records"] = historical_records
     updated["inference_profiles"] = profiles
     updated["innings_score_projection"] = projection_component
-    female_head = projection_component.get("female_t20i_projection")
-    if not female_head or female_head.get("component_type") != "female_t20i_checkpoint_projection":
-        raise ValueError("Dedicated Women's T20I projection head is missing or invalid")
-    updated["female_t20i_innings_score_projection"] = female_head
 
     classifier_after = _sha256_json({key: updated.get(key) for key in LOCKED_CLASSIFIER_FIELDS})
     new_projection_fingerprint = _sha256_json(updated.get("innings_score_projection"))
@@ -343,8 +259,6 @@ def merge_ground_component(browser_model, generated_profiles, historical_records
         "preserved_non_ground_scenario_profiles": len(non_ground),
         "historical_record_sections": sorted(historical_records.keys()),
         "projection_validation": projection_component.get("validation", {}),
-        "female_t20i_projection_validation": female_head.get("validation", {}),
-        "female_t20i_projection_fingerprint": _sha256_json(female_head),
         "source_dataset_sha256": dataset_sha256,
     }
     return updated, report
