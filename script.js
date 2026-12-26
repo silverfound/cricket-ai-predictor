@@ -1606,6 +1606,7 @@ async function fetchMatches() {
                 <button id="tab-upcoming" onclick="switchTab('upcoming')" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; font-weight: bold; cursor: pointer; background: #131b2e; color: white;">⏳ Upcoming</button>
                 <button id="tab-finished" onclick="switchTab('finished')" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; font-weight: bold; cursor: pointer; background: #131b2e; color: white;">✅ Finished</button>
             </div>
+            <button id="refresh-matches" onclick="refreshCricketMatches(true)" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #0ea5e9; font-weight: bold; cursor: pointer; background: #0b1423; color: #7dd3fc;">↻ Refresh</button>
 
         </div>
         <div id="matches-container"></div>`;
@@ -1950,6 +1951,42 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
     document.getElementById('prediction-modal').style.display = 'flex';
     document.getElementById('modal-match-name').innerText = `${t1} vs ${t2} (${type})`;
     document.getElementById('modal-venue').innerText = `🏟️ ${venue}`;
+    // Keep a match-scoped reset control inside the prediction detail modal.
+    window.__activePredictionModalArgs = [t1, t2, venue, type, matchId, startTime, isLiveMatch, city, country, competitionTitle, venueTimezoneHint, venueMeta, matchContext, predictionData, match];
+    let matchRefreshButton = document.getElementById('match-prediction-refresh');
+    if (!matchRefreshButton) {
+        matchRefreshButton = document.createElement('button');
+        matchRefreshButton.id = 'match-prediction-refresh';
+        matchRefreshButton.type = 'button';
+        matchRefreshButton.style.cssText = 'width:100%;padding:9px;margin:-5px 0 14px;background:#075985;color:#fff;border:1px solid #0ea5e9;border-radius:7px;font-weight:bold;cursor:pointer;';
+        document.getElementById('modal-venue').insertAdjacentElement('afterend', matchRefreshButton);
+    }
+    matchRefreshButton.textContent = '↻ Refresh This Match Prediction';
+    matchRefreshButton.disabled = false;
+    matchRefreshButton.onclick = async () => {
+        const button = document.getElementById('match-prediction-refresh');
+        if (button.disabled) return;
+        button.disabled = true;
+        button.textContent = '↻ Resetting Match Prediction…';
+        try {
+            // Reset only this match's manual checkpoints; preserve every other match.
+            localStorage.removeItem(checkpointManualStorageKey(matchId));
+            const decision = document.getElementById('toss-decision');
+            if (decision) decision.value = '';
+            window.__checkpointManualContext = null;
+            window.ilmiTossBaseState = null;
+            window.prePred = null;
+            const freshArgs = [...(window.__activePredictionModalArgs || [])];
+            if (freshArgs.length !== 15) throw new Error('Match prediction context is unavailable');
+            freshArgs[13] = { ...(freshArgs[13] || {}), actual_toss: null };
+            window.__activePredictionModalArgs = freshArgs;
+            await openPredictModal(...freshArgs);
+        } catch (error) {
+            console.error('Match prediction reset failed', error);
+            button.disabled = false;
+            button.textContent = '↻ Refresh This Match Prediction';
+        }
+    };
     renderCheckpointScenarioPanel(match, t1, t2);
     document.getElementById('post-toss-area').style.display = 'none';
     document.getElementById('ilmi-area').style.display = 'none'; 
@@ -2243,7 +2280,29 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
 
 }
 
-document.addEventListener("DOMContentLoaded", () => { fetchMatches(); });
+// Refresh fixtures when the app returns to the foreground, without discarding
+// phone-local manual checkpoint records. A short cooldown avoids duplicate requests.
+async function refreshCricketMatches(force = false) {
+    const now = Date.now();
+    if (window.__cricketMatchesRefreshPromise) return window.__cricketMatchesRefreshPromise;
+    if (!force && now - Number(window.__cricketMatchesLastRefreshAt || 0) < 30000) return;
+    window.__cricketMatchesLastRefreshAt = now;
+    const button = document.getElementById('refresh-matches');
+    if (button) { button.disabled = true; button.textContent = '↻ Refreshing…'; }
+    window.__cricketMatchesRefreshPromise = Promise.resolve()
+        .then(() => fetchMatches())
+        .finally(() => {
+            window.__cricketMatchesRefreshPromise = null;
+            const currentButton = document.getElementById('refresh-matches');
+            if (currentButton) { currentButton.disabled = false; currentButton.textContent = '↻ Refresh'; }
+        });
+    return window.__cricketMatchesRefreshPromise;
+}
+document.addEventListener("DOMContentLoaded", () => { refreshCricketMatches(true); });
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshCricketMatches(false);
+});
+window.addEventListener('focus', () => refreshCricketMatches(false));
 
 // Keep frontend fixture-scope detection aligned with scripts/checkpoint_scenario_runtime.py.
 const CHECKPOINT_INTERNATIONAL_TEAM_NAMES = new Set([
@@ -2561,6 +2620,10 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         const saved = JSON.parse(localStorage.getItem(checkpointManualStorageKey(matchId)) || '{}');
         if (saved.last) {
             const last = saved.last;
+            // Restore toss context together with the saved checkpoint. Without it,
+            // the innings-break prediction exits early after an app restart.
+            if (tossWinnerEl && last.toss_winner) tossWinnerEl.value = String(last.toss_winner);
+            if (tossDecisionEl && ['bat', 'field'].includes(String(last.toss_decision || ''))) tossDecisionEl.value = String(last.toss_decision);
             inningsEl.value = String(last.innings || 1);
             document.getElementById('manual-cp-checkpoint').value = String(Number.isFinite(Number(last.checkpoint)) ? last.checkpoint : checkpoints[0]);
             document.getElementById('manual-cp-runs').value = String(last.runs ?? '');
