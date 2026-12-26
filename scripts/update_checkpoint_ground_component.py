@@ -190,8 +190,7 @@ def train_projection_component(frame, output_path):
         "model": model_json,
         "validation": {
             "chronological_split": {
-                "train_before": "2024-01-01",
-                "calibration": "2024 calendar year",
+                "train_before": "2025-01-01",
                 "test_from": "2025-01-01",
                 **counts,
             },
