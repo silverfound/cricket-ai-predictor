@@ -19,6 +19,7 @@ on:
       - "scripts/catboost_json_runtime.js"
       - "scripts/update_checkpoint_ground_component.py"
       - "scripts/export_checkpoint_browser_model.py"
+      - "scripts/train_hundred_browser_final_projection.py"
       - "requirements.txt"
 
 permissions:
@@ -132,6 +133,17 @@ jobs:
           test -s /tmp/hundred_score_projection.joblib
           test -s /tmp/hundred_score_projection_report.json
 
+      - name: Train browser-compatible Hundred final-score head
+        run: |
+          python scripts/train_hundred_browser_final_projection.py \
+            --input /tmp/hundred_checkpoint_states.json \
+            --model /tmp/hundred_final_score_projection.joblib \
+            --component /tmp/hundred_final_score_projection.json \
+            --report /tmp/hundred_final_score_projection_report.json
+          test -s /tmp/hundred_final_score_projection.joblib
+          test -s /tmp/hundred_final_score_projection.json
+          test -s /tmp/hundred_final_score_projection_report.json
+
       - name: Re-verify frozen production model artifacts after experiment
         run: |
           set -euo pipefail
@@ -152,5 +164,8 @@ jobs:
             /tmp/hundred_score_projection.json
             /tmp/hundred_score_projection.joblib
             /tmp/hundred_score_projection_report.json
+            /tmp/hundred_final_score_projection.json
+            /tmp/hundred_final_score_projection.joblib
+            /tmp/hundred_final_score_projection_report.json
           if-no-files-found: warn
           retention-days: 30
