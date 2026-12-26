@@ -2429,16 +2429,25 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
         try { const savedScores = JSON.parse(localStorage.getItem(checkpointManualStorageKey(context.matchId)) || '{}'); manualScoreRecords = Array.isArray(savedScores.records) ? savedScores.records : []; } catch (_) {}
         const firstInningsComplete = Number.isInteger(chaseTarget) && chaseTarget > 0;
         const firstRows = makeRows(1, first, second, 0);
-        const secondRows = Number.isInteger(chaseTarget) && chaseTarget > 0
-            ? makeRows(2, second, first, chaseTarget) : null;
         if (output.dataset.requestKey !== requestKey) return;
         const checkpointUnit = context.fmt === 'THE_HUNDRED' ? 'balls' : 'overs';
         const renderRows = rows => '<div style="display:grid;grid-template-columns:repeat(' + (context.fmt === 'ODI' ? '5' : '4') + ',minmax(0,1fr));gap:5px;">' +
             rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + (context.fmt === 'THE_HUNDRED' ? row.checkpoint * 5 : row.checkpoint) + ' ' + checkpointUnit + '</small><br><b style="font-size:16px;color:#00ffcc;">' + (row.runs == null ? '—' : row.runs) + '</b><small style="display:block;color:#94a3b8;">' + (row.status === 'actual' ? 'manual actual' : row.status === 'passed' ? 'passed' : row.status === 'not_entered' ? 'not entered' : 'forecast') + '</small><small style="display:block;color:#94a3b8;">hist. ' + row.scenarioSamples + '</small><small style="display:block;color:#64748b;font-size:8px;">' + escapeScenarioText(row.scenarioSource.replace(/_/g, ' ')) + '</small></div>').join('') + '</div>';
-        output.innerHTML = '<b style="display:block;color:#7dd3fc;margin-bottom:5px;">1st innings — ' + escapeScenarioText(firstBattingTeam) + '</b>' + renderRows(firstRows) +
-            '<b style="display:block;color:#7dd3fc;margin:10px 0 5px;">2nd innings — ' + escapeScenarioText(secondRaw) + '</b>' +
-            (secondRows ? renderRows(secondRows) : '<small style="color:#fbbf24;">Pehli innings mukammal hone ke baad target enter karein; phir chase ke automatic score estimates aa jayenge.</small>') +
-            '<small style="display:block;margin-top:7px;color:#94a3b8;">Ground identity: ' + escapeScenarioText(venue) + '. Dono innings ke estimates ground + batting team + bowling opponent ke historical scenarios, tournament, toss aur Elo par based hain. Har manual checkpoint par current runs/wickets se remaining innings forecast dobara calculate hota hai. Live API score model input nahi hai.</small>';
+        if (firstInningsComplete) {
+            const completedActualRows = manualScoreRecords
+                .filter(item => Number(item.innings) === 1 && Number.isFinite(Number(item.checkpoint)))
+                .sort((a, b) => Number(a.checkpoint) - Number(b.checkpoint))
+                .map(item => ({ checkpoint: Number(item.checkpoint), runs: Number(item.runs), status: 'actual',
+                    scenarioSamples: 0, scenarioSource: 'manual_actual_score' }));
+            output.innerHTML = '<b style="display:block;color:#7dd3fc;margin-bottom:5px;">Innings break — target ' + chaseTarget + '</b>' +
+                '<b style="display:block;color:#7dd3fc;margin:8px 0 5px;">1st innings — saved manual actual scores</b>' +
+                (completedActualRows.length ? renderRows(completedActualRows) : '<small style="color:#94a3b8;">Koi manual checkpoint score save nahi hua.</small>') +
+                '<small style="display:block;margin-top:8px;color:#fbbf24;">Score Forecast yahan band hai. Ab sirf Team Winning Prediction target aur manual chase checkpoints par update hogi. Doosri innings ka automatic score forecast nahi dikhaya jayega.</small>';
+        } else {
+            output.innerHTML = '<b style="display:block;color:#7dd3fc;margin-bottom:5px;">1st innings — ' + escapeScenarioText(firstBattingTeam) + '</b>' + renderRows(firstRows) +
+                '<small style="display:block;margin-top:7px;color:#fbbf24;">Pehli innings ke baad target enter karein. Innings break par Score Forecast band ho jayega; chase ke liye sirf manual Team Winning Prediction chalegi.</small>' +
+                '<small style="display:block;margin-top:7px;color:#94a3b8;">Ground identity: ' + escapeScenarioText(venue) + '. First-innings estimates ground + batting team + bowling opponent ke historical scenarios, tournament, toss aur Elo par based hain. Live API score model input nahi hai.</small>';
+        }
         output.dataset.loaded = 'true';
     } catch (error) {
         console.error('Automatic innings score forecast unavailable', error);
