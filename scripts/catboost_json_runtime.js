@@ -138,7 +138,11 @@
     const vector = new Array(Number(features.count || 0)).fill(0);
     const categorical = {
       format: fmt, gender, competition, venue, batting_team: battingTeam, bowling_team: bowlingTeam,
-      season: String(state.season || new Date().getUTCFullYear()), toss_decision: String(state.toss_decision || '__UNKNOWN__')
+      season: String(state.season || new Date().getUTCFullYear()), toss_decision: String(state.toss_decision || '__UNKNOWN__'),
+      venue_competition: [fmt, gender, competition, venue].join('|'),
+      venue_batting_team: [fmt, gender, venue, battingTeam].join('|'),
+      venue_bowling_team: [fmt, gender, venue, bowlingTeam].join('|'),
+      venue_matchup: [fmt, gender, venue, battingTeam, bowlingTeam].join('|')
     };
     for (const [name, value] of Object.entries(categorical)) {
       const map = features.categorical_indices?.[name] || {}, index = map[value] ?? map.__UNKNOWN__;
