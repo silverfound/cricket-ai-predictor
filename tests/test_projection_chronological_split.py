@@ -2,7 +2,7 @@ import unittest
 
 import pandas as pd
 
-from scripts.export_checkpoint_browser_model import _projection_chronological_masks
+from scripts.update_checkpoint_ground_component import _projection_chronological_masks
 
 
 class ProjectionChronologicalSplitTests(unittest.TestCase):
