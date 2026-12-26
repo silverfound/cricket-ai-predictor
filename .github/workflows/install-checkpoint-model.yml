@@ -43,26 +43,26 @@ jobs:
 
       - name: Verify and download successful model artifacts
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          SOURCE_RUN_ID="\${{ inputs.source_run_id || '51812030258' }}"
-          HUNDRED_SOURCE_RUN_ID="\${{ inputs.hundred_source_run_id || '' }}"
+          SOURCE_RUN_ID="${{ inputs.source_run_id || '51812030258' }}"
+          HUNDRED_SOURCE_RUN_ID="${{ inputs.hundred_source_run_id || '' }}"
           if [ -z "$HUNDRED_SOURCE_RUN_ID" ]; then
-            HUNDRED_SOURCE_RUN_ID="$(gh api "repos/\${GITHUB_REPOSITORY}/actions/workflows/hundred-only-validation.yml/runs?branch=fix/hundred-apk-score-projection&status=success&per_page=20" \
-              --jq '[.workflow_runs[] | select(.name=="Hundred browser score projection validation")][0].id')"
+            HUNDRED_SOURCE_RUN_ID=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/hundred-only-validation.yml/runs?branch=fix/hundred-apk-score-projection&status=success&per_page=20" \
+              --jq '[.workflow_runs[] | select(.name=="Hundred browser score projection validation")][0].id')
           fi
           if [ -z "$HUNDRED_SOURCE_RUN_ID" ] || [ "$HUNDRED_SOURCE_RUN_ID" = "null" ]; then
             echo "No successful Hundred browser projection run found."
             exit 1
           fi
 
-          SOURCE_CONCLUSION="$(gh api "repos/\${GITHUB_REPOSITORY}/actions/runs/\${SOURCE_RUN_ID}" --jq '.conclusion')"
-          SOURCE_BRANCH="$(gh api "repos/\${GITHUB_REPOSITORY}/actions/runs/\${SOURCE_RUN_ID}" --jq '.head_branch')"
-          SOURCE_NAME="$(gh api "repos/\${GITHUB_REPOSITORY}/actions/runs/\${SOURCE_RUN_ID}" --jq '.name')"
-          HUNDRED_CONCLUSION="$(gh api "repos/\${GITHUB_REPOSITORY}/actions/runs/\${HUNDRED_SOURCE_RUN_ID}" --jq '.conclusion')"
-          HUNDRED_BRANCH="$(gh api "repos/\${GITHUB_REPOSITORY}/actions/runs/\${HUNDRED_SOURCE_RUN_ID}" --jq '.head_branch')"
-          HUNDRED_NAME="$(gh api "repos/\${GITHUB_REPOSITORY}/actions/runs/\${HUNDRED_SOURCE_RUN_ID}" --jq '.name')"
+          SOURCE_CONCLUSION=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.conclusion')
+          SOURCE_BRANCH=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.head_branch')
+          SOURCE_NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.name')
+          HUNDRED_CONCLUSION=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${HUNDRED_SOURCE_RUN_ID}" --jq '.conclusion')
+          HUNDRED_BRANCH=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${HUNDRED_SOURCE_RUN_ID}" --jq '.head_branch')
+          HUNDRED_NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${HUNDRED_SOURCE_RUN_ID}" --jq '.name')
 
           test "$SOURCE_CONCLUSION" = "success"
           test "$SOURCE_BRANCH" = "fix/hundred-runtime-test-fixture"
@@ -219,7 +219,7 @@ jobs:
 
       - name: Publish stable checkpoint model release assets
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! gh release view checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
