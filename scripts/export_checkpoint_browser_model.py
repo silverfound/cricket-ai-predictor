@@ -41,12 +41,35 @@ def _row_dict(row):
 # (or 0/0 before play) and predicts the runs added by a later checkpoint.
 # Current score, wickets, rate and remaining overs are intentional features.
 PROJECTION_NUMERIC = list(dict.fromkeys([*NUMERIC, "target_checkpoint"]))
+# Venue effects are often conditional on the competition and the two teams.
+# Keep these interactions in the isolated projection head only; the frozen
+# winner classifier schema and weights remain unchanged.
+PROJECTION_CATEGORICAL = [
+    *CATEGORICAL, "venue_competition", "venue_batting_team",
+    "venue_bowling_team", "venue_matchup",
+]
+
+
+def _projection_category_value(row, name):
+    if name in CATEGORICAL:
+        value = row.get(name)
+        return str(value if pd.notna(value) else "__UNKNOWN__")
+    fields = {
+        "venue_competition": ("format", "gender", "competition", "venue"),
+        "venue_batting_team": ("format", "gender", "venue", "batting_team"),
+        "venue_bowling_team": ("format", "gender", "venue", "bowling_team"),
+        "venue_matchup": ("format", "gender", "venue", "batting_team", "bowling_team"),
+    }
+    return "|".join(
+        str(row.get(field) if pd.notna(row.get(field)) else "__UNKNOWN__")
+        for field in fields[name]
+    )
 
 
 def _projection_row_dict(row):
     values = {}
-    for name in CATEGORICAL:
-        value = str(row.get(name) if pd.notna(row.get(name)) else "__UNKNOWN__")
+    for name in PROJECTION_CATEGORICAL:
+        value = _projection_category_value(row, name)
         values[f"cat|{name}|{value}"] = 1.0
     for name in PROJECTION_NUMERIC:
         value = pd.to_numeric(pd.Series([row.get(name)]), errors="coerce").iloc[0]
@@ -272,9 +295,12 @@ def _historical_profiles_from_research(research):
 
 
 def _venue_ablation(px_test, feature_names, model, actual):
-    indices = [i for i, name in enumerate(feature_names) if name.startswith("cat|venue|")]
+    indices = [i for i, name in enumerate(feature_names)
+               if name.startswith(("cat|venue|", "cat|venue_competition|",
+                                   "cat|venue_batting_team|", "cat|venue_bowling_team|",
+                                   "cat|venue_matchup|"))]
     if not indices:
-        raise RuntimeError("Projection model has no venue categorical features to ablate")
+        raise RuntimeError("Projection model has no venue or venue-interaction features to ablate")
     without_venue = px_test.copy().tolil()
     without_venue[:, indices] = 0.0
     predictions = np.maximum(0.0, model.predict(without_venue.tocsr()))
