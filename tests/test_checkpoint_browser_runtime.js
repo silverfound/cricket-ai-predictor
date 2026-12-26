@@ -166,4 +166,28 @@ assert.ok(Number.isFinite(noHistoryFallback.predicted_runs));
 assert.throws(() => runtime.predictInningsScore(projectionBundle, {...state, innings: 2, target: 0}), /target is required/);
 assert.throws(() => runtime.predictFirstInningsScore(bundle, state), /not included/);
 assert.throws(() => runtime.predictCheckpoint({...bundle, model_type:'bad'}, state), /unsupported version/);
+const hundredProjectionBundle = {
+  ...bundle,
+  innings_score_projection: {
+    features: { count: 3, categorical_indices: {}, numeric_indices: { runs: 0, wickets: 1, target_checkpoint: 2 } },
+    model: { features_info: { float_features: [{feature_index:0},{feature_index:1},{feature_index:2}] }, scale_and_bias: [1,[0]],
+      oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:0,border:50}], leaf_values: [5,10] }] }
+  },
+  hundred_innings_score_projection: {
+    component_type: 'checkpoint_state_to_future_checkpoint_projection',
+    features: { count: 3, categorical_indices: {}, numeric_indices: { runs: 0, wickets: 1, target_checkpoint: 2 } },
+    model: { features_info: { float_features: [{feature_index:0},{feature_index:1},{feature_index:2}] }, scale_and_bias: [1,[0]],
+      oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:0,border:50}], leaf_values: [20,30] }] }
+  }
+};
+const hundredState = { fmt:'THE_HUNDRED', gender:'male', competition:'The Hundred', venue:"Lord's Cricket Ground",
+  batting_team:'London Spirit', bowling_team:'Oval Invincibles', season:2026, toss_decision:'bat',
+  innings:1, checkpoint:10, target_checkpoint:20, runs:70, wickets:2 };
+const hundredForecast = runtime.predictInningsScore(hundredProjectionBundle, hundredState);
+assert.equal(hundredForecast.predicted_remaining_runs, 30);
+assert.equal(hundredForecast.predicted_runs, 100);
+assert.equal(hundredForecast.feature_vector[0], 70);
+const nonHundredForecast = runtime.predictInningsScore(hundredProjectionBundle, {...hundredState, fmt:'T20I', format:'T20I'});
+assert.equal(nonHundredForecast.predicted_remaining_runs, 10);
+assert.equal(nonHundredForecast.predicted_runs, 80);
 console.log('Checkpoint browser feature and probability tests passed');
