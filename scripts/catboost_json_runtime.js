@@ -27,7 +27,7 @@
           : Number.isInteger(floatMeta?.feature_index)
             ? floatMeta.feature_index
             : split.float_feature_index;
-        const value = Number(featureValues[flatIndex]);
+        const value = Math.fround(Number(featureValues[flatIndex]));
         if (Number.isFinite(value) && value > Number(split.border)) leafIndex |= 1 << i;
       }
       const leaf = tree.leaf_values && tree.leaf_values[leafIndex];
