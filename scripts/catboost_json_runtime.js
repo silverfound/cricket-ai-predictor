@@ -20,7 +20,14 @@
     for (const tree of model.oblivious_trees) {
       const splits = tree.splits || []; let leafIndex = 0;
       for (let i = 0; i < splits.length; i += 1) {
-        const split = splits[i], value = Number(featureValues[split.float_feature_index]);
+        const split = splits[i];
+        const floatMeta = model.features_info?.float_features?.[split.float_feature_index];
+        const flatIndex = Number.isInteger(floatMeta?.flat_feature_index)
+          ? floatMeta.flat_feature_index
+          : Number.isInteger(floatMeta?.feature_index)
+            ? floatMeta.feature_index
+            : split.float_feature_index;
+        const value = Number(featureValues[flatIndex]);
         if (Number.isFinite(value) && value > Number(split.border)) leafIndex |= 1 << i;
       }
       const leaf = tree.leaf_values && tree.leaf_values[leafIndex];
