@@ -31,6 +31,21 @@ class GroundComponentMergeTests(unittest.TestCase):
             "features": {"count": 3},
             "model": {"new_projection": True},
             "validation": {"test_transitions": 1000},
+            "female_t20i_projection": {
+                "component_type": "female_t20i_checkpoint_projection",
+                "format": "T20I",
+                "gender": "female",
+                "features": {"count": 3},
+                "model": {"new_female_projection": True},
+                "validation": {
+                    "female_t20i_train_transitions": 500,
+                    "female_t20i_test_transitions": 150,
+                    "female_t20i_test_matches": 30,
+                    "mae_remaining_runs": 8.0,
+                    "pooled_baseline_mae_remaining_runs": 9.0,
+                    "by_target_checkpoint": {"6": {"mae_remaining_runs": 8.0}},
+                },
+            },
         }
 
     def test_only_ground_profiles_and_projection_change_classifier_is_frozen(self):
@@ -59,6 +74,8 @@ class GroundComponentMergeTests(unittest.TestCase):
         self.assertEqual(scenarios["format:T20I|male|1|6"]["sample_matches"], 30)
         self.assertEqual(updated["inference_profiles"]["historical_records"], records)
         self.assertEqual(updated["innings_score_projection"], self.projection)
+        self.assertEqual(updated["female_t20i_innings_score_projection"], self.projection["female_t20i_projection"])
+        self.assertEqual(report["female_t20i_projection_validation"], self.projection["female_t20i_projection"]["validation"])
         self.assertFalse(report["full_model_retraining_performed"])
         self.assertFalse(report["classifier_retrained"])
         self.assertTrue(report["projection_component_trained"])
