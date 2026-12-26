@@ -255,4 +255,4 @@ const womensT20IForecast = runtime.predictInningsScore(sharedT20IProjectionBundl
   innings:1, checkpoint:0, runs:0, wickets:0, target_checkpoint:20
 });
 assert.equal(womensT20IForecast.model_predicted_remaining_runs, 142,
-  'Women's T20I must route through the shared innings_score_projection head');
+  "Women's T20I must route through the shared innings_score_projection head");
