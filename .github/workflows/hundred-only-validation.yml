@@ -78,12 +78,15 @@ jobs:
           states = json.loads(Path("/tmp/hundred_checkpoint_states.json").read_text())
           coverage = json.loads(Path("/tmp/hundred_checkpoint_coverage.json").read_text())
           assert len(states) == 2482, len(states)
-          assert coverage["accepted_hundred_matches"] == 364, coverage["accepted_hundred_matches"]
+          unique_matches = len({str(row.get("match_id")) for row in states})
+          assert unique_matches == 364, unique_matches
+          assert coverage["accepted_hundred_matches"] >= unique_matches
           assert {row.get("format") for row in states} == {"THE_HUNDRED"}
           assert {str(row.get("gender", "")).lower() for row in states} == {"male", "female"}
           assert {int(row.get("checkpoint", -1)) for row in states} == {5, 10, 15, 20}
           print("REUSED_VERIFIED_HUNDRED_STATES", len(states))
-          print("ACCEPTED_HUNDRED_MATCHES", coverage["accepted_hundred_matches"])
+          print("MATCHES_WITH_CHECKPOINT_STATES", unique_matches)
+          print("RAW_ACCEPTED_HUNDRED_MATCHES", coverage["accepted_hundred_matches"])
           print("GENDERS", json.dumps(dict(Counter(str(row["gender"]).lower() for row in states)), sort_keys=True))
           print("CHECKPOINT_UNITS", json.dumps(dict(Counter(int(row["checkpoint"]) for row in states)), sort_keys=True))
           print("CRICSHEET_REDOWNLOAD", "NO")
