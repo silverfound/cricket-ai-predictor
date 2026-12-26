@@ -77,14 +77,6 @@ def _projection_row_dict(row):
     return values
 
 
-def _projection_chronological_masks(frame):
-    """Train on all completed data before 2025; reserve 2025+ as untouched holdout."""
-    dates = pd.to_datetime(frame["date"], errors="coerce")
-    train = dates < pd.Timestamp("2025-01-01")
-    test = dates >= pd.Timestamp("2025-01-01")
-    return train, test
-
-
 def _projection_transition_rows(frame):
     """Build within-innings state -> future-checkpoint run transitions."""
     transitions = []
@@ -471,11 +463,12 @@ def export_browser_model(states_path, research_artifact_path, output_path, cover
     projection_frame = _projection_transition_rows(frame)
     if projection_frame.empty:
         raise RuntimeError("No valid within-innings score transitions were created")
-    # The prior implementation stopped projection training at 2023-12-31 and
-    # discarded the entire 2024 season. Keep 2025+ as a genuinely unseen holdout,
-    # but train the projection on every completed match before that boundary.
-    projection_train, projection_test = _projection_chronological_masks(projection_frame)
+    projection_train = projection_frame["date"] < pd.Timestamp("2024-01-01")
+    projection_calibration = ((projection_frame["date"] >= pd.Timestamp("2024-01-01")) &
+                              (projection_frame["date"] < pd.Timestamp("2025-01-01")))
+    projection_test = projection_frame["date"] >= pd.Timestamp("2025-01-01")
     projection_counts = {"train_transitions": int(projection_train.sum()),
+                         "calibration_transitions": int(projection_calibration.sum()),
                          "test_transitions": int(projection_test.sum()),
                          "first_innings_test_transitions": int((projection_test & pd.to_numeric(projection_frame["innings"], errors="coerce").eq(1)).sum()),
                          "second_innings_test_transitions": int((projection_test & pd.to_numeric(projection_frame["innings"], errors="coerce").eq(2)).sum())}
