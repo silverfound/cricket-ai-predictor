@@ -232,7 +232,12 @@ jobs:
           assert m.get('classifier_retrained') is False
           assert m.get('projection_component_trained') is True
           assert m.get('classifier_fingerprint')
-          print('FROZEN_CLASSIFIER_GROUND_AND_PROJECTION_COMPONENT_UPDATE_VERIFIED')
+          assert p.get('female_t20i_innings_score_projection', {}).get('component_type') == 'female_t20i_checkpoint_projection'
+          female = p['female_t20i_innings_score_projection']['validation']
+          assert female['female_t20i_train_transitions'] >= 300
+          assert female['female_t20i_test_transitions'] >= 100
+          assert female['mae_remaining_runs'] < female['pooled_baseline_mae_remaining_runs'], female
+          print('FROZEN_CLASSIFIER_AND_DEDICATED_WOMENS_T20I_HEAD_VERIFIED')
           PY
           node - <<'NODE'
           const assert = require('node:assert/strict');
