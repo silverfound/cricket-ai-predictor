@@ -1,6 +1,14 @@
 name: Checkpoint scenario model training
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/update_checkpoint_ground_component.py'
+      - 'scripts/catboost_json_runtime.js'
+      - 'tests/test_checkpoint_browser_runtime.js'
+      - 'tests/test_checkpoint_ground_component.py'
+      - '.github/workflows/model-research.yml'
   workflow_dispatch:
     inputs:
       full_retrain:
