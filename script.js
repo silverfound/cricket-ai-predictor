@@ -2402,6 +2402,9 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
             const state = liveState && Number(liveState.innings) === innings ? liveState : null;
             let floor = state ? Number(state.runs || 0) : 0;
             return checkpoints.map(checkpoint => {
+                const recorded = manualScoreRecords.find(item => Number(item.innings) === innings && Number(item.checkpoint) === checkpoint);
+                if (recorded) return { checkpoint, runs: Number(recorded.runs), status: 'actual', scenarioSamples: 0, scenarioSource: 'manual_actual_score' };
+                if (innings === 1 && firstInningsComplete) return { checkpoint, runs: null, status: 'not_entered', scenarioSamples: 0, scenarioSource: 'manual_score_not_entered' };
                 if (state && checkpoint < Number(state.checkpoint)) {
                     return { checkpoint, runs: null, status: 'passed', scenarioSamples: 0, scenarioSource: 'completed_checkpoint' };
                 }
@@ -2422,13 +2425,16 @@ async function updateAutomaticInningsForecast(context, firstBattingTeam, tossWin
                     scenarioSource: p.scenario_source || 'model_only_sparse_scenario' };
             });
         };
+        let manualScoreRecords = [];
+        try { const savedScores = JSON.parse(localStorage.getItem(checkpointManualStorageKey(context.matchId)) || '{}'); manualScoreRecords = Array.isArray(savedScores.records) ? savedScores.records : []; } catch (_) {}
+        const firstInningsComplete = Number.isInteger(chaseTarget) && chaseTarget > 0;
         const firstRows = makeRows(1, first, second, 0);
         const secondRows = Number.isInteger(chaseTarget) && chaseTarget > 0
             ? makeRows(2, second, first, chaseTarget) : null;
         if (output.dataset.requestKey !== requestKey) return;
         const checkpointUnit = context.fmt === 'THE_HUNDRED' ? 'balls' : 'overs';
         const renderRows = rows => '<div style="display:grid;grid-template-columns:repeat(' + (context.fmt === 'ODI' ? '5' : '4') + ',minmax(0,1fr));gap:5px;">' +
-            rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + (context.fmt === 'THE_HUNDRED' ? row.checkpoint * 5 : row.checkpoint) + ' ' + checkpointUnit + '</small><br><b style="font-size:16px;color:#00ffcc;">' + (row.runs == null ? '—' : row.runs) + '</b><small style="display:block;color:#94a3b8;">' + (row.status === 'actual' ? 'actual' : row.status === 'passed' ? 'passed' : 'forecast') + '</small><small style="display:block;color:#94a3b8;">hist. ' + row.scenarioSamples + '</small><small style="display:block;color:#64748b;font-size:8px;">' + escapeScenarioText(row.scenarioSource.replace(/_/g, ' ')) + '</small></div>').join('') + '</div>';
+            rows.map(row => '<div style="padding:7px 3px;text-align:center;background:#0b1423;border:1px solid #334155;border-radius:6px;"><small style="color:#94a3b8;">' + (context.fmt === 'THE_HUNDRED' ? row.checkpoint * 5 : row.checkpoint) + ' ' + checkpointUnit + '</small><br><b style="font-size:16px;color:#00ffcc;">' + (row.runs == null ? '—' : row.runs) + '</b><small style="display:block;color:#94a3b8;">' + (row.status === 'actual' ? 'manual actual' : row.status === 'passed' ? 'passed' : row.status === 'not_entered' ? 'not entered' : 'forecast') + '</small><small style="display:block;color:#94a3b8;">hist. ' + row.scenarioSamples + '</small><small style="display:block;color:#64748b;font-size:8px;">' + escapeScenarioText(row.scenarioSource.replace(/_/g, ' ')) + '</small></div>').join('') + '</div>';
         output.innerHTML = '<b style="display:block;color:#7dd3fc;margin-bottom:5px;">1st innings — ' + escapeScenarioText(firstBattingTeam) + '</b>' + renderRows(firstRows) +
             '<b style="display:block;color:#7dd3fc;margin:10px 0 5px;">2nd innings — ' + escapeScenarioText(secondRaw) + '</b>' +
             (secondRows ? renderRows(secondRows) : '<small style="color:#fbbf24;">Pehli innings mukammal hone ke baad target enter karein; phir chase ke automatic score estimates aa jayenge.</small>') +
@@ -2459,7 +2465,7 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     }
     const checkpoints = scope.fmt === 'ODI' ? [10,20,30,40,50] : (scope.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
     const checkpointUnit = scope.fmt === 'THE_HUNDRED' ? 'balls' : 'overs';
-    const options = checkpoints.map((v,i) => '<option value="' + v + '"' + (i===0?' selected':'') + '>' + (scope.fmt === 'THE_HUNDRED' ? v * 5 : v) + ' ' + checkpointUnit + '</option>').join('');
+    const options = '<option value="0">0 ' + checkpointUnit + ' — innings break</option>' + checkpoints.map((v,i) => '<option value="' + v + '"' + (i===0?' selected':'') + '>' + (scope.fmt === 'THE_HUNDRED' ? v * 5 : v) + ' ' + checkpointUnit + '</option>').join('');
     const safe1 = escapeScenarioText(team1), safe2 = escapeScenarioText(team2);
     root.insertAdjacentHTML('beforeend',
         '<div id="' + panelId + '" style="margin-top:12px;padding:10px;border:1px solid #0ea5e9;border-radius:8px;background:#101d2d;">' +
@@ -2504,7 +2510,19 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     const forecastBattingEl = document.getElementById('forecast-first-batting');
     const forecastTargetEl = document.getElementById('forecast-chase-target');
     if (forecastBattingEl) forecastBattingEl.onchange = () => updateAutomaticInningsForecast(context, forecastBattingEl.value, tossWinnerEl?.value || '', tossDecisionEl?.value || '', panelId);
-    if (forecastTargetEl) forecastTargetEl.oninput = () => updateAutomaticInningsForecast(context, forecastBattingEl?.value || '', tossWinnerEl?.value || '', tossDecisionEl?.value || '', panelId);
+    if (forecastTargetEl) forecastTargetEl.onchange = () => {
+        updateAutomaticInningsForecast(context, forecastBattingEl?.value || '', tossWinnerEl?.value || '', tossDecisionEl?.value || '', panelId);
+        const targetValue = Number(forecastTargetEl.value);
+        if (!Number.isInteger(targetValue) || targetValue < 1 || !tossWinnerEl?.value || !['bat','field'].includes(tossDecisionEl?.value || '')) return;
+        const first = tossDecisionEl.value === 'bat' ? tossWinnerEl.value : (tossWinnerEl.value === team1 ? team2 : team1);
+        const chasing = first === team1 ? team2 : team1;
+        inningsEl.value = '2'; updateOrder(); battingEl.value = chasing;
+        document.getElementById('manual-cp-checkpoint').value = '0';
+        document.getElementById('manual-cp-runs').value = '0';
+        document.getElementById('manual-cp-wickets').value = '0';
+        document.getElementById('manual-cp-target').value = String(targetValue);
+        runManualCheckpointPrediction();
+    };
     if (tossWinnerEl) {
         const previous = tossWinnerEl.onchange;
         tossWinnerEl.onchange = function (...args) {
@@ -2549,7 +2567,8 @@ async function runManualCheckpointPrediction() {
     const valid = context.fmt === 'ODI' ? [10,20,30,40,50] : (context.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
     if (!tossWinner || !['bat','field'].includes(tossDecision)) { result.innerHTML = '<span style="color:#fbbf24;">Pehle actual toss winner aur decision select karein.</span>'; return; }
     const runInput = document.getElementById('manual-cp-runs').value.trim();
-    if (!runInput || !valid.includes(checkpoint) || !Number.isInteger(runs) || runs < 0 || !Number.isInteger(wickets) || wickets < 0 || wickets > 10 || (innings === 2 && (!Number.isInteger(target) || target < 1))) {
+    const inningsBreakState = innings === 2 && checkpoint === 0 && runs === 0 && wickets === 0 && Number.isInteger(target) && target >= 1;
+    if ((!runInput && !inningsBreakState) || (!valid.includes(checkpoint) && !inningsBreakState) || !Number.isInteger(runs) || runs < 0 || !Number.isInteger(wickets) || wickets < 0 || wickets > 10 || (innings === 2 && (!Number.isInteger(target) || target < 1))) {
         result.innerHTML = '<span style="color:#fbbf24;">Completed overs, runs, wickets aur chase target sahi enter karein.</span>'; return;
     }
     const firstBatting = tossDecision === 'bat' ? tossWinner : (tossWinner === context.team1 ? context.team2 : context.team1);
@@ -2637,7 +2656,7 @@ async function runManualCheckpointPrediction() {
             '<span style="text-align:right;">' + escapeScenarioText(bowlingTeam) +
             '<br><b style="font-size:19px;color:#fb7185;">' + prediction.bowling_team_probability.toFixed(2) + '%</b></span></div>' +
             '<p style="margin:7px 0 0;color:#cbd5e1;">Score: ' + runs + '/' + wickets + ' after ' + (context.fmt === 'THE_HUNDRED' ? checkpoint * 5 : checkpoint) +
-            (context.fmt === 'THE_HUNDRED' ? ' balls' : ' overs') + ' | Rate ' + (runs / checkpoint).toFixed(2) + (context.fmt === 'THE_HUNDRED' ? ' per 5-ball set' : '') + (innings === 2 ? ' | Target ' + target + ' | Required rate ' + requiredRate : '') + '</p>' +
+            (context.fmt === 'THE_HUNDRED' ? ' balls' : ' overs') + ' | Rate ' + (checkpoint > 0 ? (runs / checkpoint).toFixed(2) : '—') + (context.fmt === 'THE_HUNDRED' ? ' per 5-ball set' : '') + (innings === 2 ? ' | Target ' + target + ' | Required rate ' + requiredRate : '') + '</p>' +
             '<p style="margin:5px 0 0;color:#94a3b8;">Elo-implied batting probability: ' + prediction.elo_batting_probability.toFixed(2) +
             '% | Elo points (bat/bowl): ' + prediction.batting_elo_points.toFixed(1) + '/' + prediction.bowling_elo_points.toFixed(1) +
             ' | History confidence: ' + confidence + ' | Samples (bat/bowl/venue): ' + samples.join('/') + '</p>' +
