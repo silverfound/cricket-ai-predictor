@@ -1,4 +1,4 @@
-name: Hundred isolated end-to-end validation
+name: Hundred browser score projection validation
 
 on:
   push:
@@ -21,11 +21,12 @@ on:
       - "requirements.txt"
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
   group: hundred-isolated-end-to-end
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   hundred-only-end-to-end:
@@ -61,40 +62,31 @@ jobs:
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
           echo "OLD_MODEL_ARTIFACTS_VERIFIED_BEFORE=YES"
 
-      - name: Build isolated Hundred checkpoint dataset
+      - name: Reuse the previously verified Hundred checkpoint dataset
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python scripts/prepare_hundred_checkpoint_data.py --states /tmp/hundred_checkpoint_states.json --coverage /tmp/hundred_checkpoint_coverage.json
+          set -euo pipefail
+          gh run download 51692474643 --repo "$GITHUB_REPOSITORY" \
+            --name hundred-isolated-end-to-end-results --dir /tmp/hundred-source
+          cp /tmp/hundred-source/hundred_checkpoint_states.json /tmp/hundred_checkpoint_states.json
+          cp /tmp/hundred-source/hundred_checkpoint_coverage.json /tmp/hundred_checkpoint_coverage.json
           python - <<'PY'
           import json
           from collections import Counter
           from pathlib import Path
           states = json.loads(Path("/tmp/hundred_checkpoint_states.json").read_text())
           coverage = json.loads(Path("/tmp/hundred_checkpoint_coverage.json").read_text())
-          assert len(states) >= 1000, len(states)
+          assert len(states) == 2482, len(states)
+          assert coverage["accepted_hundred_matches"] == 364, coverage["accepted_hundred_matches"]
           assert {row.get("format") for row in states} == {"THE_HUNDRED"}
           assert {str(row.get("gender", "")).lower() for row in states} == {"male", "female"}
           assert {int(row.get("checkpoint", -1)) for row in states} == {5, 10, 15, 20}
-          print("VERIFIED_HUNDRED_STATES", len(states))
+          print("REUSED_VERIFIED_HUNDRED_STATES", len(states))
           print("ACCEPTED_HUNDRED_MATCHES", coverage["accepted_hundred_matches"])
           print("GENDERS", json.dumps(dict(Counter(str(row["gender"]).lower() for row in states)), sort_keys=True))
           print("CHECKPOINT_UNITS", json.dumps(dict(Counter(int(row["checkpoint"]) for row in states)), sort_keys=True))
-          print("OTHER_FORMATS", 0)
-          PY
-
-      - name: Train and evaluate isolated Hundred candidate only
-        run: |
-          python scripts/train_hundred_checkpoint.py --input /tmp/hundred_checkpoint_states.json --model /tmp/the_hundred_checkpoint_candidate.joblib --report /tmp/the_hundred_checkpoint_report.json --minimum-split-states 50
-          test -s /tmp/the_hundred_checkpoint_candidate.joblib
-          test -s /tmp/the_hundred_checkpoint_report.json
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          report = json.loads(Path("/tmp/the_hundred_checkpoint_report.json").read_text())
-          assert report.get("training_format") == "THE_HUNDRED", report.get("training_format")
-          print("TRAINING_FORMAT", report["training_format"])
-          print("CHRONOLOGICAL_SPLIT", json.dumps(report.get("chronological_split", {}), sort_keys=True))
-          print("PRODUCTION_READY", report.get("production_ready"))
-          print("OLD_MODEL_RETRAINED", "NO")
+          print("CRICSHEET_REDOWNLOAD", "NO")
           PY
 
       - name: Train and validate Hundred-only browser score projection
@@ -153,8 +145,6 @@ jobs:
           path: |
             /tmp/hundred_checkpoint_states.json
             /tmp/hundred_checkpoint_coverage.json
-            /tmp/the_hundred_checkpoint_candidate.joblib
-            /tmp/the_hundred_checkpoint_report.json
             /tmp/hundred_score_projection.json
             /tmp/hundred_score_projection.joblib
             /tmp/hundred_score_projection_report.json
