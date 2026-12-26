@@ -205,6 +205,18 @@ assert.equal(hundredFinalForecast.predicted_runs, 120);
 const hundredIntermediateForecast = runtime.predictInningsScore(hundredFinalScoreBundle, {...hundredState, target_checkpoint:15});
 assert.equal(hundredIntermediateForecast.predicted_remaining_runs, 30);
 assert.equal(hundredIntermediateForecast.predicted_runs, 100);
+const float32HundredBundle = {
+  ...hundredProjectionBundle,
+  hundred_final_score_projection: {
+    component_type: 'hundred_final_score_projection',
+    features: { count: 3, categorical_indices: {}, numeric_indices: { runs: 0, wickets: 1, target_checkpoint: 2 } },
+    model: { features_info: { float_features: [{feature_index:0,flat_feature_index:0}] }, scale_and_bias: [1,[0]],
+      oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:0,border:0.1}], leaf_values: [5,10] }] }
+  }
+};
+const float32HundredForecast = runtime.predictInningsScore(float32HundredBundle, {...hundredState, runs:0.1});
+assert.equal(float32HundredForecast.predicted_remaining_runs, 10);
+assert.equal(float32HundredForecast.predicted_runs, 10.1);
 const compactHundredProjectionBundle = {
   ...hundredProjectionBundle,
   hundred_innings_score_projection: {
