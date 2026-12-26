@@ -190,4 +190,17 @@ assert.equal(hundredForecast.feature_vector[0], 70);
 const nonHundredForecast = runtime.predictInningsScore(hundredProjectionBundle, {...hundredState, fmt:'T20I', format:'T20I'});
 assert.equal(nonHundredForecast.predicted_remaining_runs, 10);
 assert.equal(nonHundredForecast.predicted_runs, 80);
+const compactHundredProjectionBundle = {
+  ...hundredProjectionBundle,
+  hundred_innings_score_projection: {
+    component_type: 'checkpoint_state_to_future_checkpoint_projection',
+    features: { count: 6, categorical_indices: {}, numeric_indices: { target_checkpoint: 1, runs: 2, wickets: 5 } },
+    model: { features_info: { float_features: [{feature_index:0,flat_feature_index:2}] }, scale_and_bias: [1,[0]],
+      oblivious_trees: [{ splits: [{split_type:'FloatFeature',float_feature_index:0,border:50}], leaf_values: [5,10] }] }
+  }
+};
+const compactHundredForecast = runtime.predictInningsScore(compactHundredProjectionBundle, hundredState);
+assert.equal(compactHundredForecast.feature_vector[2], 70);
+assert.equal(compactHundredForecast.predicted_remaining_runs, 10);
+assert.equal(compactHundredForecast.predicted_runs, 80);
 console.log('Checkpoint browser feature and probability tests passed');
