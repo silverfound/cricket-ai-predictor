@@ -1,5 +1,7 @@
 name: Refresh cricket data and deploy Pages
 on:
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -140,7 +142,7 @@ jobs:
           PY
           fi
   build-and-upload:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event_name == 'schedule'
     needs: validate
     runs-on: ubuntu-latest
     steps:
@@ -252,7 +254,7 @@ jobs:
         with:
           path: _site
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event_name == 'schedule'
     needs: build-and-upload
     runs-on: ubuntu-latest
     environment:
