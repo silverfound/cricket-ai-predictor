@@ -171,7 +171,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/checkpoint-runtime
-          gh run download 51610132151 --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
+          gh run download 51812030258 --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
           for file in checkpoint_scenario_candidate.joblib checkpoint_scenario_projection.joblib checkpoint_scenario_report.json checkpoint_scenario_browser.json checkpoint_ground_component_report.json; do
             test -s "/tmp/checkpoint-runtime/$file"
           done
