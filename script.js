@@ -2509,15 +2509,6 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     inningsEl.onchange = () => { updateOrder(); runManualCheckpointPrediction(); };
     const forecastBattingEl = document.getElementById('forecast-first-batting');
     const forecastTargetEl = document.getElementById('forecast-chase-target');
-    const clearFirstInningsManualScores = () => {
-        const key = checkpointManualStorageKey(context.matchId);
-        try {
-            const saved = JSON.parse(localStorage.getItem(key) || '{}') || {};
-            saved.records = (Array.isArray(saved.records) ? saved.records : []).filter(item => Number(item.innings) !== 1);
-            if (Number(saved.last?.innings) === 1) delete saved.last;
-            localStorage.setItem(key, JSON.stringify(saved));
-        } catch (_) {}
-    };
     if (forecastBattingEl) forecastBattingEl.onchange = () => updateAutomaticInningsForecast(context, forecastBattingEl.value, tossWinnerEl?.value || '', tossDecisionEl?.value || '', panelId);
     if (forecastTargetEl) forecastTargetEl.onchange = () => {
         updateAutomaticInningsForecast(context, forecastBattingEl?.value || '', tossWinnerEl?.value || '', tossDecisionEl?.value || '', panelId);
@@ -2525,7 +2516,6 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         if (!Number.isInteger(targetValue) || targetValue < 1 || !tossWinnerEl?.value || !['bat','field'].includes(tossDecisionEl?.value || '')) return;
         const first = tossDecisionEl.value === 'bat' ? tossWinnerEl.value : (tossWinnerEl.value === team1 ? team2 : team1);
         const chasing = first === team1 ? team2 : team1;
-        clearFirstInningsManualScores();
         const manualTarget = document.getElementById('manual-cp-target');
         if (manualTarget) manualTarget.value = String(targetValue);
         inningsEl.value = '2'; updateOrder(); battingEl.value = chasing;
@@ -2540,7 +2530,6 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         if (!Number.isInteger(targetValue) || targetValue < 1) return;
         const forecastTarget = document.getElementById('forecast-chase-target');
         if (forecastTarget) forecastTarget.value = String(targetValue);
-        clearFirstInningsManualScores();
         const first = tossDecisionEl?.value === 'bat' ? tossWinnerEl?.value : (tossWinnerEl?.value === team1 ? team2 : team1);
         inningsEl.value = '2'; updateOrder(); battingEl.value = first === team1 ? team2 : team1;
         document.getElementById('manual-cp-checkpoint').value = '0';
