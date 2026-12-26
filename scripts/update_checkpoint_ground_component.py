@@ -65,7 +65,7 @@ def _sha256_json(value):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def train_female_t20i_projection(transitions):
+def train_female_t20i_projection(transitions, pooled_test_predictions):
     """Train an isolated Women's T20I score head; never touches the winner classifier."""
     subset = transitions[
         transitions["format"].astype(str).eq("T20I") &
@@ -112,6 +112,15 @@ def train_female_t20i_projection(transitions):
         elif feature.startswith("num|"):
             num[feature[4:]] = int(index)
     holdout = subset.loc[test].reset_index(drop=True)
+    pooled_mask = (
+        transitions["date"].ge(pd.Timestamp("2025-01-01")) &
+        transitions["format"].astype(str).eq("T20I") &
+        transitions["gender"].astype(str).str.lower().eq("female")
+    ).to_numpy()
+    pooled_predictions = np.maximum(0.0, np.asarray(pooled_test_predictions, dtype=float)[pooled_mask])
+    if len(pooled_predictions) != len(y_test):
+        raise RuntimeError("Pooled-vs-Women's T20I holdout rows are not aligned")
+    pooled_mae = float(np.mean(np.abs(y_test - pooled_predictions)))
     by_checkpoint = {}
     for checkpoint in (6, 10, 15, 20):
         mask = pd.to_numeric(holdout["target_checkpoint"], errors="coerce").eq(checkpoint).to_numpy()
@@ -130,7 +139,8 @@ def train_female_t20i_projection(transitions):
             "mae_remaining_runs": float(np.mean(errors)),
             "rmse_remaining_runs": float(np.sqrt(np.mean((y_test - predictions) ** 2))),
             "by_target_checkpoint": by_checkpoint, "json_parity_max_abs_error": parity_error,
-            "baseline_comparison": "Compared against the pooled projection in the same chronological female T20I holdout by the runtime report."}
+            "pooled_baseline_mae_remaining_runs_same_holdout": pooled_mae,
+            "mae_improvement_vs_pooled_baseline": pooled_mae - float(np.mean(errors))}
     }
 
 
@@ -218,7 +228,7 @@ def train_projection_component(frame, output_path):
     )
     venue_ablation = _venue_ablation(x_test, feature_names, projection_model, y_test)
 
-    female_t20i_component = train_female_t20i_projection(transitions)
+    female_t20i_component = train_female_t20i_projection(transitions, np.maximum(0.0, projection_model.predict(x_test)))
     component = {
         "component_type": "checkpoint_state_to_future_checkpoint_projection",
         "female_t20i_projection": female_t20i_component,
