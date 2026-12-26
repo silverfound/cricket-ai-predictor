@@ -2522,7 +2522,6 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         document.getElementById('manual-cp-checkpoint').value = '0';
         document.getElementById('manual-cp-runs').value = '0';
         document.getElementById('manual-cp-wickets').value = '0';
-        document.getElementById('manual-cp-target').value = String(targetValue);
         runManualCheckpointPrediction();
     };
     const manualTargetEl = document.getElementById('manual-cp-target');
@@ -2563,11 +2562,14 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         if (saved.last) {
             const last = saved.last;
             inningsEl.value = String(last.innings || 1);
-            document.getElementById('manual-cp-checkpoint').value = String(last.checkpoint || checkpoints[0]);
+            document.getElementById('manual-cp-checkpoint').value = String(Number.isFinite(Number(last.checkpoint)) ? last.checkpoint : checkpoints[0]);
             document.getElementById('manual-cp-runs').value = String(last.runs ?? '');
             document.getElementById('manual-cp-wickets').value = String(last.wickets ?? 0);
             document.getElementById('manual-cp-target').value = String(last.target ?? '');
+            const restoredForecastTarget = document.getElementById('forecast-chase-target');
+            if (restoredForecastTarget && Number(last.innings) === 2 && Number(last.target) > 0) restoredForecastTarget.value = String(last.target);
             updateOrder(); battingEl.value = last.batting_team || battingEl.value;
+            runManualCheckpointPrediction();
         }
     } catch (_) {}
     document.getElementById('manual-cp-calculate').onclick = runManualCheckpointPrediction;
