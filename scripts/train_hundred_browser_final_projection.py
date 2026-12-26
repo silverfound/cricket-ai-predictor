@@ -18,7 +18,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
 import joblib
 import numpy as np
 import pandas as pd
-from catboost import CatBoostRegressor
+from catboost import CatBoostRegressor, Pool
 from sklearn.feature_extraction import DictVectorizer
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 
@@ -93,7 +93,10 @@ def train(input_path: Path, model_path: Path, component_path: Path, report_path:
         allow_writing_files=False,
         thread_count=4,
     )
-    model.fit(x_train, y_train, eval_set=(x_cal, y_cal), early_stopping_rounds=70, verbose=False)
+    feature_names = list(vectorizer.feature_names_)
+    train_pool = Pool(x_train, y_train, feature_names=feature_names)
+    calibration_pool = Pool(x_cal, y_cal, feature_names=feature_names)
+    model.fit(train_pool, eval_set=calibration_pool, early_stopping_rounds=70, verbose=False)
 
     predicted_remaining = np.maximum(0.0, model.predict(x_test))
     test_frame = frame.loc[test_mask].copy()
