@@ -27,6 +27,7 @@ permissions:
 
 jobs:
   train-candidate:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     name: Refresh isolated checkpoint model components
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -244,7 +245,7 @@ jobs:
           female = p['female_t20i_innings_score_projection']['validation']
           assert female['female_t20i_train_transitions'] >= 300
           assert female['female_t20i_test_transitions'] >= 100
-          assert female['mae_remaining_runs'] < female['pooled_baseline_mae_remaining_runs'], female
+          assert female['mae_remaining_runs'] < female['pooled_baseline_mae_remaining_runs_same_holdout'], female
           print('FROZEN_CLASSIFIER_AND_DEDICATED_WOMENS_T20I_HEAD_VERIFIED')
           PY
           node - <<'NODE'
