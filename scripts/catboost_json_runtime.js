@@ -162,13 +162,13 @@
     if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
     const requestedFormat = String(state.fmt || state.format || '');
     const requestedTargetCheckpoint = state.target_checkpoint == null ? 20 : Number(state.target_checkpoint);
-    const projection = requestedFormat === 'T20I' && String(state.gender || '').toLowerCase() === 'female' && bundle.female_t20i_innings_score_projection
-      ? bundle.female_t20i_innings_score_projection
-      : requestedFormat === 'THE_HUNDRED' && requestedTargetCheckpoint >= 20 && bundle.hundred_final_score_projection
-        ? bundle.hundred_final_score_projection
-        : requestedFormat === 'THE_HUNDRED' && bundle.hundred_innings_score_projection
-          ? bundle.hundred_innings_score_projection
-          : bundle.innings_score_projection;
+    // Use one shared, gender-aware projection head for every T20I and T20 league.
+    // Keep only the separately validated Hundred checkpoint heads format-specific.
+    const projection = requestedFormat === 'THE_HUNDRED' && requestedTargetCheckpoint >= 20 && bundle.hundred_final_score_projection
+      ? bundle.hundred_final_score_projection
+      : requestedFormat === 'THE_HUNDRED' && bundle.hundred_innings_score_projection
+        ? bundle.hundred_innings_score_projection
+        : bundle.innings_score_projection;
     if (!projection || !projection.model || !projection.features) throw new Error('Automatic innings score projection model is not included in this browser bundle');
     if (state.target_checkpoint == null) {
       // Backward-compatible pre-match projection for older callers. Live forecast
