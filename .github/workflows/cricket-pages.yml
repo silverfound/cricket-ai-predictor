@@ -197,8 +197,16 @@ jobs:
           assert hundred.get("component_type") == "checkpoint_state_to_future_checkpoint_projection"
           assert hundred.get("features", {}).get("numeric_indices", {}).get("target_checkpoint") is not None
           assert hundred.get("validation", {}).get("json_parity_max_abs_error", 1) <= 1e-8
+          profiles = bundle.get("inference_profiles", {})
+          hundred_venues = [key for key in profiles.get("venue", {}) if key.startswith("THE_HUNDRED|")]
+          hundred_scenarios = [key for key in profiles.get("venue_batting_bowling_scenarios", {})
+                               if ":" in key and key.split(":", 1)[1].startswith("THE_HUNDRED|")]
+          assert hundred_venues, "The Hundred venue profiles are missing"
+          assert hundred_scenarios, "The Hundred ground scenario profiles are missing"
           print("FROZEN_CLASSIFIER_AND_GROUND_PROJECTION_ARTIFACT_VERIFIED")
           print("HUNDRED_BROWSER_PROJECTION_VERIFIED")
+          print("HUNDRED_VENUE_PROFILES", len(hundred_venues))
+          print("HUNDRED_GROUND_SCENARIO_PROFILES", len(hundred_scenarios))
           PY
           echo "CHECKPOINT_MODEL_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib" >> "$GITHUB_ENV"
           echo "CHECKPOINT_REPORT_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_report.json" >> "$GITHUB_ENV"
