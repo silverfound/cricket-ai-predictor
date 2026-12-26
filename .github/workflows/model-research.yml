@@ -241,7 +241,7 @@ jobs:
           assert m.get('classifier_retrained') is False
           assert m.get('projection_component_trained') is True
           assert m.get('classifier_fingerprint')
-          assert p.get('female_t20i_innings_score_projection', {}).get('component_type') == 'female_t20i_checkpoint_projection'
+          assert 'female_t20i_innings_score_projection' not in p, 'Only one shared projection head may be published'
           projection = p['innings_score_projection']
           assert projection.get('component_type') == 'checkpoint_state_to_future_checkpoint_projection'
           assert projection['validation']['chronological_split']['train_transitions'] >= 500
