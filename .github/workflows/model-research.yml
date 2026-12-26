@@ -27,6 +27,7 @@ permissions:
 
 jobs:
   train-candidate:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !inputs.full_retrain) }}
     name: Refresh isolated checkpoint model components
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -240,7 +241,17 @@ jobs:
           assert m.get('classifier_retrained') is False
           assert m.get('projection_component_trained') is True
           assert m.get('classifier_fingerprint')
-          print('FROZEN_CLASSIFIER_GROUND_AND_PROJECTION_COMPONENT_UPDATE_VERIFIED')
+          assert 'female_t20i_innings_score_projection' not in p, 'Only one shared projection head may be published'
+          projection = p['innings_score_projection']
+          assert projection.get('component_type') == 'checkpoint_state_to_future_checkpoint_projection'
+          assert projection['validation']['chronological_split']['train_transitions'] >= 500
+          assert projection['validation']['chronological_split']['test_transitions'] >= 500
+          cohorts = projection['validation'].get('test_metrics_by_format_gender', {})
+          required = ('T20I|male', 'T20I|female', 'T20_LEAGUE|male', 'T20_LEAGUE|female')
+          missing = [key for key in required if key not in cohorts or cohorts[key]['test_transitions'] < 100]
+          assert not missing, f'Missing chronological holdout coverage for cohorts: {missing}'
+          print('FROZEN_CLASSIFIER_SHARED_PROJECTION_AND_ALL_T20_COHORTS_VERIFIED')
+
           PY
           node - <<'NODE'
           const assert = require('node:assert/strict');

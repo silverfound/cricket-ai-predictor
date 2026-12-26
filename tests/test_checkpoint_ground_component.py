@@ -31,6 +31,7 @@ class GroundComponentMergeTests(unittest.TestCase):
             "features": {"count": 3},
             "model": {"new_projection": True},
             "validation": {"test_transitions": 1000},
+
         }
 
     def test_only_ground_profiles_and_projection_change_classifier_is_frozen(self):
@@ -59,6 +60,8 @@ class GroundComponentMergeTests(unittest.TestCase):
         self.assertEqual(scenarios["format:T20I|male|1|6"]["sample_matches"], 30)
         self.assertEqual(updated["inference_profiles"]["historical_records"], records)
         self.assertEqual(updated["innings_score_projection"], self.projection)
+        self.assertNotIn("female_t20i_innings_score_projection", updated)
+        self.assertEqual(report["projection_validation"], self.projection["validation"])
         self.assertFalse(report["full_model_retraining_performed"])
         self.assertFalse(report["classifier_retrained"])
         self.assertTrue(report["projection_component_trained"])

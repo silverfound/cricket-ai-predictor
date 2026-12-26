@@ -129,6 +129,31 @@ def train_projection_component(frame, output_path):
             numeric_indices[feature[4:]] = int(index)
 
     test_frame = transitions.loc[test].reset_index(drop=True)
+    # Keep the aggregate score honest: report chronological holdout errors for
+    # every format/gender slice so strong men's-league volume cannot hide a
+    # weak women's T20I or women's-league forecast.
+    cohort_metrics = {}
+    for (fmt, gender), group in test_frame.groupby(["format", "gender"], dropna=False, sort=True):
+        indices = group.index.to_numpy()
+        cohort_errors = errors[indices]
+        cohort_metrics[f"{fmt}|{gender}"] = {
+            "test_transitions": int(len(group)),
+            "test_matches": int(group["match_id"].nunique()),
+            "mae_remaining_runs": float(np.mean(cohort_errors)),
+            "rmse_remaining_runs": float(np.sqrt(np.mean(cohort_errors ** 2))),
+            "mean_signed_error": float(np.mean(predictions[indices] - y_test[indices])),
+        }
+    competition_metrics = {}
+    for competition, group in test_frame.groupby("competition", dropna=False, sort=True):
+        indices = group.index.to_numpy()
+        cohort_errors = errors[indices]
+        competition_metrics[str(competition)] = {
+            "test_transitions": int(len(group)),
+            "test_matches": int(group["match_id"].nunique()),
+            "mae_remaining_runs": float(np.mean(cohort_errors)),
+            "rmse_remaining_runs": float(np.sqrt(np.mean(cohort_errors ** 2))),
+            "mean_signed_error": float(np.mean(predictions[indices] - y_test[indices])),
+        }
     by_innings = {}
     for innings_number in (1, 2):
         mask = pd.to_numeric(test_frame["innings"], errors="coerce").eq(innings_number).to_numpy()
@@ -167,6 +192,8 @@ def train_projection_component(frame, output_path):
             "test_mae_remaining_runs": mae,
             "test_rmse_remaining_runs": rmse,
             "test_metrics_by_innings": by_innings,
+            "test_metrics_by_format_gender": cohort_metrics,
+            "test_metrics_by_competition": competition_metrics,
             "json_parity_max_abs_error": parity_error,
             "venue_feature_ablation": venue_ablation,
             "ground_scenario_holdout_validation": ground_validation,
