@@ -253,16 +253,16 @@ console.log('Checkpoint browser feature and probability tests passed');
 // second unvalidated female-only head that can silently drift from training.
 const sharedT20IProjectionBundle = {
   model_type: 'checkpoint_scenario_browser_numeric_v1',
-  features: { count: 1, categorical_indices: {}, numeric_indices: {} },
+  features: { count: 3, categorical_indices: {}, numeric_indices: {runs:0, wickets:1, target_checkpoint:2} },
   inference_profiles: { batting:{}, bowling:{}, venue:{}, matchup:{}, competition:{}, format:{}, venue_batting_bowling_scenarios:{} },
   innings_score_projection: {
-    features: { count: 1, categorical_indices: {}, numeric_indices: {} },
-    model: { features_info: { float_features: [{feature_index:0}] }, scale_and_bias: [1,[0]],
+    features: { count: 3, categorical_indices: {}, numeric_indices: {runs:0, wickets:1, target_checkpoint:2} },
+    model: { features_info: { float_features: [{feature_index:0},{feature_index:1},{feature_index:2}] }, scale_and_bias: [1,[0]],
       oblivious_trees: [{ splits: [], leaf_values: [142] }] }
   },
   female_t20i_innings_score_projection: {
-    features: { count: 1, categorical_indices: {}, numeric_indices: {} },
-    model: { features_info: { float_features: [{feature_index:0}] }, scale_and_bias: [1,[0]],
+    features: { count: 3, categorical_indices: {}, numeric_indices: {runs:0, wickets:1, target_checkpoint:2} },
+    model: { features_info: { float_features: [{feature_index:0},{feature_index:1},{feature_index:2}] }, scale_and_bias: [1,[0]],
       oblivious_trees: [{ splits: [], leaf_values: [17] }] }
   }
 };
