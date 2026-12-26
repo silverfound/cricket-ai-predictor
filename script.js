@@ -2661,7 +2661,7 @@ async function runManualCheckpointPrediction() {
     updateAutomaticInningsForecast(context, forecastFirstBatting, tossWinner, tossDecision,
         'manual-checkpoint-' + String(context.matchId || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_'), manual);
     result.innerHTML = '<div style="border:1px solid #334155;border-radius:7px;padding:9px;background:#0b1423;">' +
-            '<b style="color:#7dd3fc;">' + (inningsBreakState ? 'Innings-break team prediction — provisional 0/0 estimate' : 'New AI Model — Manual checkpoint') + '</b>' +
+            '<b style="color:#7dd3fc;">' + (inningsBreakState ? 'Team prediction at innings break' : 'New AI Model — Manual checkpoint') + '</b>' +
             '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:8px;"><span>' + escapeScenarioText(battingTeam) +
             '<br><b style="font-size:19px;color:#00ffcc;">' + prediction.batting_team_probability.toFixed(2) + '%</b></span>' +
             '<span style="text-align:right;">' + escapeScenarioText(bowlingTeam) +
