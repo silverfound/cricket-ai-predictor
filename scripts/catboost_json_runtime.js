@@ -20,7 +20,14 @@
     for (const tree of model.oblivious_trees) {
       const splits = tree.splits || []; let leafIndex = 0;
       for (let i = 0; i < splits.length; i += 1) {
-        const split = splits[i], value = Number(featureValues[split.float_feature_index]);
+        const split = splits[i];
+        const floatMeta = model.features_info?.float_features?.[split.float_feature_index];
+        const flatIndex = Number.isInteger(floatMeta?.flat_feature_index)
+          ? floatMeta.flat_feature_index
+          : Number.isInteger(floatMeta?.feature_index)
+            ? floatMeta.feature_index
+            : split.float_feature_index;
+        const value = Math.fround(Number(featureValues[flatIndex]));
         if (Number.isFinite(value) && value > Number(split.border)) leafIndex |= 1 << i;
       }
       const leaf = tree.leaf_values && tree.leaf_values[leafIndex];
@@ -153,7 +160,13 @@
   }
   function predictInningsScore(bundle, state) {
     if (!bundle || bundle.model_type !== 'checkpoint_scenario_browser_numeric_v1') throw new Error('Browser checkpoint model is unavailable or has an unsupported version');
-    const projection = bundle.innings_score_projection;
+    const requestedFormat = String(state.fmt || state.format || '');
+    const requestedTargetCheckpoint = state.target_checkpoint == null ? 20 : Number(state.target_checkpoint);
+    const projection = requestedFormat === 'THE_HUNDRED' && requestedTargetCheckpoint >= 20 && bundle.hundred_final_score_projection
+      ? bundle.hundred_final_score_projection
+      : requestedFormat === 'THE_HUNDRED' && bundle.hundred_innings_score_projection
+        ? bundle.hundred_innings_score_projection
+        : bundle.innings_score_projection;
     if (!projection || !projection.model || !projection.features) throw new Error('Automatic innings score projection model is not included in this browser bundle');
     if (state.target_checkpoint == null) {
       // Backward-compatible pre-match projection for older callers. Live forecast

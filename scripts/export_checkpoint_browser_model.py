@@ -89,8 +89,12 @@ def _json_raw_probability(model_json, row):
     score = 0.0
     for tree in model_json["oblivious_trees"]:
         leaf_index = 0
+        float_features = (model_json.get("features_info") or {}).get("float_features") or []
         for bit, split in enumerate(tree.get("splits") or []):
-            value = float(row[split["float_feature_index"]])
+            float_index = int(split["float_feature_index"])
+            meta = float_features[float_index] if float_index < len(float_features) else {}
+            flat_index = meta.get("flat_feature_index", meta.get("feature_index", float_index))
+            value = float(np.float32(row[int(flat_index)]))
             if np.isfinite(value) and value > float(split["border"]):
                 leaf_index |= 1 << bit
         score += float(tree["leaf_values"][leaf_index])

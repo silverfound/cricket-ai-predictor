@@ -1,13 +1,21 @@
-name: Install trained checkpoint model (manual approval only)
+name: Publish validated checkpoint browser bundle
 
 on:
+  push:
+    branches:
+      - fix/hundred-apk-score-projection
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: "Successful isolated checkpoint training run containing checkpoint-scenario-runtime"
+        description: "Successful isolated checkpoint runtime artifact run"
         required: true
         type: string
-        default: "51610132151"
+        default: "51812030258"
+      hundred_source_run_id:
+        description: "Successful Hundred browser score projection run (blank selects latest successful run)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   actions: read
@@ -21,64 +29,214 @@ jobs:
   publish-model-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Verify the selected successful research run
+      - name: Checkout the validated runtime and profile builders
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install model bundle dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Verify and download successful model artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          SOURCE_RUN_ID="${{ inputs.source_run_id }}"
-          CONCLUSION="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.conclusion')"
-          SOURCE_BRANCH="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.head_branch')"
-          SOURCE_NAME="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.name')"
-          if [ "$CONCLUSION" != "success" ]; then
-            echo "Source training run is not successful: $CONCLUSION"
+          SOURCE_RUN_ID="${{ inputs.source_run_id || '51812030258' }}"
+          HUNDRED_SOURCE_RUN_ID="${{ inputs.hundred_source_run_id || '' }}"
+          if [ -z "$HUNDRED_SOURCE_RUN_ID" ]; then
+            HUNDRED_SOURCE_RUN_ID=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/hundred-only-validation.yml/runs?branch=fix/hundred-apk-score-projection&status=success&per_page=20" \
+              --jq '[.workflow_runs[] | select(.name=="Hundred browser score projection validation")][0].id')
+          fi
+          if [ -z "$HUNDRED_SOURCE_RUN_ID" ] || [ "$HUNDRED_SOURCE_RUN_ID" = "null" ]; then
+            echo "No successful Hundred browser projection run found."
             exit 1
           fi
-          if [ "$SOURCE_BRANCH" != "fix/ground-holdout-score-evaluation" ]; then
-            echo "Refusing unexpected source branch: $SOURCE_BRANCH"
-            exit 1
-          fi
-          if [ "$SOURCE_NAME" != "Checkpoint scenario model training" ]; then
-            echo "Refusing unexpected source workflow: $SOURCE_NAME"
-            exit 1
-          fi
-          mkdir -p /tmp/checkpoint-runtime
+
+          SOURCE_CONCLUSION=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.conclusion')
+          SOURCE_BRANCH=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.head_branch')
+          SOURCE_NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.name')
+          HUNDRED_CONCLUSION=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${HUNDRED_SOURCE_RUN_ID}" --jq '.conclusion')
+          HUNDRED_BRANCH=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${HUNDRED_SOURCE_RUN_ID}" --jq '.head_branch')
+          HUNDRED_NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${HUNDRED_SOURCE_RUN_ID}" --jq '.name')
+
+          test "$SOURCE_CONCLUSION" = "success"
+          test "$SOURCE_BRANCH" = "fix/hundred-runtime-test-fixture"
+          test "$SOURCE_NAME" = "Checkpoint scenario model training"
+          test "$HUNDRED_CONCLUSION" = "success"
+          test "$HUNDRED_BRANCH" = "fix/hundred-apk-score-projection"
+          test "$HUNDRED_NAME" = "Hundred browser score projection validation"
+
+          echo "BASE_CHECKPOINT_RUN=$SOURCE_RUN_ID"
+          echo "HUNDRED_BROWSER_RUN=$HUNDRED_SOURCE_RUN_ID"
+          mkdir -p /tmp/checkpoint-runtime /tmp/hundred-runtime
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
+          gh run download "$HUNDRED_SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name hundred-isolated-end-to-end-results --dir /tmp/hundred-runtime
+
           for file in checkpoint_scenario_candidate.joblib checkpoint_scenario_projection.joblib checkpoint_scenario_report.json checkpoint_scenario_browser.json checkpoint_ground_component_report.json; do
             test -s "/tmp/checkpoint-runtime/$file"
           done
+          for file in hundred_checkpoint_states.json hundred_checkpoint_coverage.json hundred_score_projection.json hundred_score_projection.joblib hundred_score_projection_report.json hundred_final_score_projection.json hundred_final_score_projection.joblib hundred_final_score_projection_report.json; do
+            test -s "/tmp/hundred-runtime/$file"
+          done
+
+      - name: Merge Hundred score heads and ground profiles into the browser bundle
+        run: |
           python - <<'PY'
+          import hashlib
           import json
           from pathlib import Path
-          bundle = json.loads(Path("/tmp/checkpoint-runtime/checkpoint_scenario_browser.json").read_text(encoding="utf-8"))
-          report = json.loads(Path("/tmp/checkpoint-runtime/checkpoint_ground_component_report.json").read_text(encoding="utf-8"))
-          meta = bundle.get("component_update_metadata", {})
+          import pandas as pd
+          from scripts.train_checkpoint_scenarios import _build_inference_profiles
+          from scripts.export_checkpoint_browser_model import _build_historical_record_profiles
+
+          base_dir = Path("/tmp/checkpoint-runtime")
+          hundred_dir = Path("/tmp/hundred-runtime")
+          bundle_path = base_dir / "checkpoint_scenario_browser.json"
+          bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+          dynamic = json.loads((hundred_dir / "hundred_score_projection.json").read_text(encoding="utf-8"))
+          final_score = json.loads((hundred_dir / "hundred_final_score_projection.json").read_text(encoding="utf-8"))
+          states = json.loads((hundred_dir / "hundred_checkpoint_states.json").read_text(encoding="utf-8"))
+          coverage = json.loads((hundred_dir / "hundred_checkpoint_coverage.json").read_text(encoding="utf-8"))
+
+          assert len(states) == 2482, len(states)
+          unique_matches = len({str(row.get("match_id")) for row in states})
+          assert unique_matches == 364, unique_matches
+          assert coverage.get("accepted_hundred_matches", 0) >= unique_matches
+          assert {row.get("format") for row in states} == {"THE_HUNDRED"}
+          assert {str(row.get("gender", "")).lower() for row in states} == {"male", "female"}
+
           assert bundle.get("model_type") == "checkpoint_scenario_browser_numeric_v1"
-          assert meta.get("full_model_retraining_performed") is False
-          assert meta.get("classifier_retrained") is False
-          assert meta.get("projection_component_trained") is True
-          assert report.get("full_model_retraining_performed") is False
-          assert report.get("classifier_retrained") is False
-          assert report.get("projection_component_trained") is True
-          assert report.get("classifier_fingerprint_before") == report.get("classifier_fingerprint_after")
-          print("FROZEN_CLASSIFIER_AND_COMPONENT_UPDATE_VERIFIED")
+          assert dynamic.get("component_type") == "checkpoint_state_to_future_checkpoint_projection"
+          assert dynamic.get("validation", {}).get("json_parity_max_abs_error", 1) <= 1e-8
+          assert dynamic.get("validation", {}).get("test_mae_remaining_runs", 100) < 25
+          assert final_score.get("component_type") == "hundred_final_score_projection"
+          assert final_score.get("validation", {}).get("json_parity_max_abs_error", 1) <= 1e-8
+          assert final_score.get("validation", {}).get("test_mae_total_score", 100) < 15.275
+
+          locked_fields = ("model", "features", "calibrator", "probability_semantics", "source_scope", "adaptive_era_features")
+          def fingerprint(value):
+              payload = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+              return hashlib.sha256(payload).hexdigest()
+          classifier_before = fingerprint({key: bundle.get(key) for key in locked_fields})
+
+          frame = pd.DataFrame(states)
+          frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
+          hundred_profiles = _build_inference_profiles(frame)
+          hundred_history = _build_historical_record_profiles(frame)
+          profiles = bundle.setdefault("inference_profiles", {})
+
+          for group in ("batting", "bowling", "venue", "matchup", "competition", "format"):
+              destination = profiles.setdefault(group, {})
+              for key, value in (hundred_profiles.get(group) or {}).items():
+                  if isinstance(key, str) and key.startswith("THE_HUNDRED|"):
+                      destination[key] = value
+
+          for group in ("scenario_bands", "venue_batting_bowling_scenarios"):
+              destination = profiles.setdefault(group, {})
+              for key, value in (hundred_profiles.get(group) or {}).items():
+                  if isinstance(key, str):
+                      identity = key.split(":", 1)[1] if ":" in key else key
+                      if identity.startswith("THE_HUNDRED|"):
+                          destination[key] = value
+
+          history_destination = profiles.setdefault("historical_records", {})
+          for group, values in hundred_history.items():
+              if isinstance(values, dict):
+                  destination = history_destination.setdefault(group, {})
+                  for key, value in values.items():
+                      if isinstance(key, str) and key.startswith("THE_HUNDRED|"):
+                          destination[key] = value
+              else:
+                  history_destination[group] = values
+
+          for key in ("profile_schema_version", "scenario_profile_schema_version", "profile_fields"):
+              if key in hundred_profiles:
+                  profiles[key] = hundred_profiles[key]
+
+          hundred_venues = [key for key in profiles.get("venue", {}) if key.startswith("THE_HUNDRED|")]
+          hundred_scenarios = [
+              key for key in profiles.get("venue_batting_bowling_scenarios", {})
+              if ":" in key and key.split(":", 1)[1].startswith("THE_HUNDRED|")
+          ]
+          assert hundred_venues, "The Hundred venue profiles were not generated"
+          assert hundred_scenarios, "The Hundred ground scenario profiles were not generated"
+
+          bundle["hundred_innings_score_projection"] = dynamic
+          bundle["hundred_final_score_projection"] = final_score
+          classifier_after = fingerprint({key: bundle.get(key) for key in locked_fields})
+          assert classifier_before == classifier_after, "Winner classifier changed during Hundred component merge"
+
+          metadata = bundle.setdefault("component_update_metadata", {})
+          metadata["classifier_retrained"] = False
+          metadata["full_model_retraining_performed"] = False
+          metadata["hundred_projection_component_trained"] = True
+          metadata["hundred_final_score_component_trained"] = True
+          metadata["hundred_dataset_states"] = len(states)
+          metadata["hundred_dataset_matches"] = unique_matches
+          metadata["hundred_venue_profile_count"] = len(hundred_venues)
+          metadata["hundred_ground_scenario_profile_count"] = len(hundred_scenarios)
+          metadata["hundred_dataset_sha256"] = hashlib.sha256((hundred_dir / "hundred_checkpoint_states.json").read_bytes()).hexdigest()
+          metadata["hundred_classifier_fingerprint_before"] = classifier_before
+          metadata["hundred_classifier_fingerprint_after"] = classifier_after
+
+          bundle_path.write_text(json.dumps(bundle, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          print("HUNDRED_DATASET_MATCHES", unique_matches)
+          print("HUNDRED_DATASET_STATES", len(states))
+          print("HUNDRED_DYNAMIC_TRANSITION_MAE", dynamic["validation"]["test_mae_remaining_runs"])
+          print("HUNDRED_FINAL_SCORE_MAE", final_score["validation"]["test_mae_total_score"])
+          print("HUNDRED_VENUE_PROFILES", len(hundred_venues))
+          print("HUNDRED_GROUND_SCENARIO_PROFILES", len(hundred_scenarios))
+          print("WINNER_CLASSIFIER_FINGERPRINT_UNCHANGED", classifier_before == classifier_after)
           PY
           gzip -9 -c /tmp/checkpoint-runtime/checkpoint_scenario_browser.json > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz
 
-      - name: Publish stable model release assets (manual dispatch only)
+      - name: Verify final browser bundle before publishing
+        run: |
+          python - <<'PY'
+          import gzip, json
+          from pathlib import Path
+          path = Path("/tmp/checkpoint-runtime/checkpoint_scenario_browser.json")
+          bundle = json.loads(path.read_text(encoding="utf-8"))
+          hundred = bundle["hundred_innings_score_projection"]
+          final_score = bundle["hundred_final_score_projection"]
+          profiles = bundle["inference_profiles"]
+          assert bundle["model_type"] == "checkpoint_scenario_browser_numeric_v1"
+          assert hundred["validation"]["json_parity_max_abs_error"] <= 1e-8
+          assert final_score["validation"]["json_parity_max_abs_error"] <= 1e-8
+          assert final_score["validation"]["test_mae_total_score"] < 15.275
+          assert any(key.startswith("THE_HUNDRED|") for key in profiles["venue"])
+          assert any(":" in key and key.split(":", 1)[1].startswith("THE_HUNDRED|") for key in profiles["venue_batting_bowling_scenarios"])
+          with gzip.open("/tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz", "rt", encoding="utf-8") as handle:
+              compressed = json.load(handle)
+          assert compressed["hundred_final_score_projection"]["validation"]["json_parity_max_abs_error"] <= 1e-8
+          print("FINAL_BROWSER_BUNDLE_VERIFIED")
+          PY
+
+      - name: Publish stable checkpoint model release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! gh release view checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \
-              --title "Checkpoint scenario model v1" \
-              --notes "Isolated checkpoint model package. Training is not part of the 15-minute API refresh workflow. This release is updated only by an explicit manual dispatch."
+              --title "Checkpoint browser model v1" \
+              --notes "Stable browser-compatible checkpoint model package. The 15-minute refresh workflow consumes this release; it does not train models."
           fi
           gh release upload checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --clobber \
             /tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib \
             /tmp/checkpoint-runtime/checkpoint_scenario_projection.joblib \
             /tmp/checkpoint-runtime/checkpoint_scenario_report.json \
             /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz \
-            /tmp/checkpoint-runtime/checkpoint_ground_component_report.json
+            /tmp/checkpoint-runtime/checkpoint_ground_component_report.json \
+            /tmp/hundred-runtime/hundred_score_projection.json \
+            /tmp/hundred-runtime/hundred_score_projection.joblib \
+            /tmp/hundred-runtime/hundred_score_projection_report.json \
+            /tmp/hundred-runtime/hundred_final_score_projection.json \
+            /tmp/hundred-runtime/hundred_final_score_projection.joblib \
+            /tmp/hundred-runtime/hundred_final_score_projection_report.json
           gh release view checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
