@@ -148,6 +148,19 @@ const dynamicProjectionBundle = {
         leaf_values: [30,10] }] }
   }
 };
+const interactionBundle = {
+  ...bundle,
+  features: { count: 4, categorical_indices: {
+    venue_competition: { 'ODI|male|International ODI|Ground': 0 },
+    venue_batting_team: { 'ODI|male|Ground|A': 1 },
+    venue_bowling_team: { 'ODI|male|Ground|B': 2 },
+    venue_matchup: { 'ODI|male|Ground|A|B': 3 }
+  }, numeric_indices: {} }
+};
+const interactionFeatures = runtime.checkpointFeatureVector(interactionBundle, state);
+assert.deepEqual(interactionFeatures.vector, [1, 1, 1, 1]);
+assert.equal(interactionFeatures.categorical.venue_matchup, 'ODI|male|Ground|A|B');
+
 const dynamicBase = {...state, checkpoint:6, runs:70, target_checkpoint:10};
 const dynamicOneWicket = runtime.predictInningsScore(dynamicProjectionBundle, {...dynamicBase, wickets:1});
 const dynamicFiveWickets = runtime.predictInningsScore(dynamicProjectionBundle, {...dynamicBase, wickets:5});
