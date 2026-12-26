@@ -2465,7 +2465,7 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     }
     const checkpoints = scope.fmt === 'ODI' ? [10,20,30,40,50] : (scope.fmt === 'THE_HUNDRED' ? [5,10,15,20] : [6,10,15,20]);
     const checkpointUnit = scope.fmt === 'THE_HUNDRED' ? 'balls' : 'overs';
-    const options = '<option value="0">0 ' + checkpointUnit + ' — innings break</option>' + checkpoints.map((v,i) => '<option value="' + v + '"' + (i===0?' selected':'') + '>' + (scope.fmt === 'THE_HUNDRED' ? v * 5 : v) + ' ' + checkpointUnit + '</option>').join('');
+    const options = '<option value="0" hidden>Innings break</option>' + checkpoints.map((v,i) => '<option value="' + v + '"' + (i===0?' selected':'') + '>' + (scope.fmt === 'THE_HUNDRED' ? v * 5 : v) + ' ' + checkpointUnit + '</option>').join('');
     const safe1 = escapeScenarioText(team1), safe2 = escapeScenarioText(team2);
     root.insertAdjacentHTML('beforeend',
         '<div id="' + panelId + '" style="margin-top:12px;padding:10px;border:1px solid #0ea5e9;border-radius:8px;background:#101d2d;">' +
@@ -2506,7 +2506,7 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
             if (forecast) { forecast.dataset.requestKey = ''; forecast.dataset.loaded = 'false'; forecast.innerHTML = 'Pehle toss winner aur decision select karein.'; }
         }
     };
-    inningsEl.onchange = updateOrder;
+    inningsEl.onchange = () => { updateOrder(); runManualCheckpointPrediction(); };
     const forecastBattingEl = document.getElementById('forecast-first-batting');
     const forecastTargetEl = document.getElementById('forecast-chase-target');
     if (forecastBattingEl) forecastBattingEl.onchange = () => updateAutomaticInningsForecast(context, forecastBattingEl.value, tossWinnerEl?.value || '', tossDecisionEl?.value || '', panelId);
@@ -2516,6 +2516,8 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         if (!Number.isInteger(targetValue) || targetValue < 1 || !tossWinnerEl?.value || !['bat','field'].includes(tossDecisionEl?.value || '')) return;
         const first = tossDecisionEl.value === 'bat' ? tossWinnerEl.value : (tossWinnerEl.value === team1 ? team2 : team1);
         const chasing = first === team1 ? team2 : team1;
+        const manualTarget = document.getElementById('manual-cp-target');
+        if (manualTarget) manualTarget.value = String(targetValue);
         inningsEl.value = '2'; updateOrder(); battingEl.value = chasing;
         document.getElementById('manual-cp-checkpoint').value = '0';
         document.getElementById('manual-cp-runs').value = '0';
@@ -2527,13 +2529,20 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
     if (manualTargetEl) manualTargetEl.onchange = () => {
         const targetValue = Number(manualTargetEl.value);
         if (!Number.isInteger(targetValue) || targetValue < 1) return;
+        const forecastTarget = document.getElementById('forecast-chase-target');
+        if (forecastTarget) forecastTarget.value = String(targetValue);
         const first = tossDecisionEl?.value === 'bat' ? tossWinnerEl?.value : (tossWinnerEl?.value === team1 ? team2 : team1);
         inningsEl.value = '2'; updateOrder(); battingEl.value = first === team1 ? team2 : team1;
         document.getElementById('manual-cp-checkpoint').value = '0';
         document.getElementById('manual-cp-runs').value = '0';
         document.getElementById('manual-cp-wickets').value = '0';
+        updateAutomaticInningsForecast(context, document.getElementById('forecast-first-batting')?.value || first, tossWinnerEl?.value || '', tossDecisionEl?.value || '', panelId);
         runManualCheckpointPrediction();
     };
+    for (const id of ['manual-cp-batting','manual-cp-checkpoint','manual-cp-runs','manual-cp-wickets']) {
+        const field = document.getElementById(id);
+        if (field) field.onchange = () => runManualCheckpointPrediction();
+    }
     if (tossWinnerEl) {
         const previous = tossWinnerEl.onchange;
         tossWinnerEl.onchange = function (...args) {
