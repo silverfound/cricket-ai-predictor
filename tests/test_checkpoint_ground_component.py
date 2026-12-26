@@ -1,9 +1,22 @@
 import unittest
 
+import pandas as pd
+
+from scripts.update_checkpoint_ground_component import _projection_chronological_masks
+
 from scripts.update_checkpoint_ground_component import merge_ground_component
 
 
 class GroundComponentMergeTests(unittest.TestCase):
+    def test_projection_training_uses_2024_and_keeps_2025_holdout(self):
+        transitions = pd.DataFrame({
+            "date": ["2023-12-31", "2024-01-01", "2024-12-31", "2025-01-01", "2026-06-01", None]
+        })
+        train, test = _projection_chronological_masks(transitions)
+        self.assertEqual(train.tolist(), [True, True, True, False, False, False])
+        self.assertEqual(test.tolist(), [False, False, False, True, True, False])
+        self.assertFalse((train & test).any())
+
     def setUp(self):
         self.base = {
             "model_type": "checkpoint_scenario_browser_numeric_v1",
