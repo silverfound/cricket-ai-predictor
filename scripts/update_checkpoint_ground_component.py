@@ -65,18 +65,24 @@ def _sha256_json(value):
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _projection_chronological_masks(transitions):
+    """Use all completed pre-2025 transitions while keeping 2025+ unseen."""
+    dates = pd.to_datetime(transitions["date"], errors="coerce")
+    train = dates < pd.Timestamp("2025-01-01")
+    test = dates >= pd.Timestamp("2025-01-01")
+    return train, test
+
+
 def train_projection_component(frame, output_path):
     """Fit only the new within-innings remaining-runs projection component."""
     transitions = _projection_transition_rows(frame)
     if transitions.empty:
         raise ValueError("No within-innings checkpoint transitions were produced")
-    train = transitions["date"] < pd.Timestamp("2024-01-01")
-    calibration = ((transitions["date"] >= pd.Timestamp("2024-01-01")) &
-                   (transitions["date"] < pd.Timestamp("2025-01-01")))
-    test = transitions["date"] >= pd.Timestamp("2025-01-01")
+    # The old split left all 2024 matches unused by the projection head.
+    # Include that latest completed season in training; 2025+ remains untouched.
+    train, test = _projection_chronological_masks(transitions)
     counts = {
         "train_transitions": int(train.sum()),
-        "calibration_transitions": int(calibration.sum()),
         "test_transitions": int(test.sum()),
         "first_innings_test_transitions": int((test & pd.to_numeric(transitions["innings"], errors="coerce").eq(1)).sum()),
         "second_innings_test_transitions": int((test & pd.to_numeric(transitions["innings"], errors="coerce").eq(2)).sum()),
