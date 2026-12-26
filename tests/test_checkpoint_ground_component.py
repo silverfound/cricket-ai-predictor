@@ -74,9 +74,9 @@ class GroundComponentMergeTests(unittest.TestCase):
         self.assertEqual(scenarios["format:T20I|male|1|6"]["sample_matches"], 30)
         self.assertEqual(updated["inference_profiles"]["historical_records"], records)
         self.assertEqual(updated["innings_score_projection"], self.projection)
-        self.assertEqual(updated["female_t20i_innings_score_projection"], self.projection["female_t20i_projection"])
-        self.assertEqual(report["female_t20i_projection_validation"], self.projection["female_t20i_projection"]["validation"])
-        self.assertFalse(report["full_model_retraining_performed"])
+        self.assertNotIn("female_t20i_innings_score_projection", updated)
+        self.assertEqual(report["projection_validation"], self.projection["validation"])
+        self.assertFalse(report["full_model_retraining_performed"]
         self.assertFalse(report["classifier_retrained"])
         self.assertTrue(report["projection_component_trained"])
         self.assertFalse(report["classifier_weights_changed"])
