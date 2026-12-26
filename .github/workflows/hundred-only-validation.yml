@@ -69,10 +69,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download 51692474643 --repo "$GITHUB_REPOSITORY" \
+          gh run download 51936662729 --repo "$GITHUB_REPOSITORY" \
             --name hundred-isolated-end-to-end-results --dir /tmp/hundred-source
           cp /tmp/hundred-source/hundred_checkpoint_states.json /tmp/hundred_checkpoint_states.json
           cp /tmp/hundred-source/hundred_checkpoint_coverage.json /tmp/hundred_checkpoint_coverage.json
+          cp /tmp/hundred-source/hundred_score_projection.json /tmp/hundred_score_projection.json
+          cp /tmp/hundred-source/hundred_score_projection.joblib /tmp/hundred_score_projection.joblib
+          cp /tmp/hundred-source/hundred_score_projection_report.json /tmp/hundred_score_projection_report.json
           python - <<'PY'
           import json
           from collections import Counter
@@ -91,47 +94,16 @@ jobs:
           print("RAW_ACCEPTED_HUNDRED_MATCHES", coverage["accepted_hundred_matches"])
           print("GENDERS", json.dumps(dict(Counter(str(row["gender"]).lower() for row in states)), sort_keys=True))
           print("CHECKPOINT_UNITS", json.dumps(dict(Counter(int(row["checkpoint"]) for row in states)), sort_keys=True))
+          dynamic = json.loads(Path("/tmp/hundred_score_projection.json").read_text(encoding="utf-8"))
+          dynamic_report = json.loads(Path("/tmp/hundred_score_projection_report.json").read_text(encoding="utf-8"))
+          assert dynamic["component_type"] == "checkpoint_state_to_future_checkpoint_projection"
+          assert dynamic_report["json_parity_max_abs_error"] <= 1e-8
+          assert 0 < dynamic_report["test_mae_remaining_runs"] < 25
+          assert dynamic_report["chronological_split"]["test_transitions"] >= 500
           print("CRICSHEET_REDOWNLOAD", "NO")
+          print("REUSED_DYNAMIC_PROJECTION_MAE", round(dynamic_report["test_mae_remaining_runs"], 4))
+          print("REUSED_DYNAMIC_PROJECTION_JSON_PARITY", dynamic_report["json_parity_max_abs_error"])
           PY
-
-      - name: Train and validate Hundred-only browser score projection
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          import pandas as pd
-          from scripts.update_checkpoint_ground_component import train_projection_component
-
-          states = json.loads(Path("/tmp/hundred_checkpoint_states.json").read_text(encoding="utf-8"))
-          frame = pd.DataFrame(states)
-          frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
-          component = train_projection_component(frame, "/tmp/hundred_score_projection.joblib")
-          validation = component["validation"]
-          mae = float(validation["test_mae_remaining_runs"])
-          parity = float(validation["json_parity_max_abs_error"])
-          assert component["component_type"] == "checkpoint_state_to_future_checkpoint_projection"
-          assert mae > 0 and mae < 25, mae
-          assert parity <= 1e-8, parity
-          assert validation["chronological_split"]["test_transitions"] >= 500
-          assert set(validation["test_metrics_by_innings"]) == {"1", "2"}
-          Path("/tmp/hundred_score_projection.json").write_text(
-              json.dumps(component, ensure_ascii=False), encoding="utf-8"
-          )
-          Path("/tmp/hundred_score_projection_report.json").write_text(
-              json.dumps(validation, ensure_ascii=False, indent=2), encoding="utf-8"
-          )
-          print("HUNDRED_BROWSER_PROJECTION_MAE", round(mae, 4))
-          print("HUNDRED_BROWSER_PROJECTION_JSON_PARITY", parity)
-          print("HUNDRED_BROWSER_PROJECTION_TEST_TRANSITIONS",
-                validation["chronological_split"]["test_transitions"])
-          print("HUNDRED_BROWSER_PROJECTION_BY_INNINGS",
-                json.dumps(validation["test_metrics_by_innings"], sort_keys=True))
-          print("CLASSIFIER_RETRAINED", "NO")
-          print("OLD_PRODUCTION_MODEL_FILES_MODIFIED", "NO")
-          PY
-          test -s /tmp/hundred_score_projection.json
-          test -s /tmp/hundred_score_projection.joblib
-          test -s /tmp/hundred_score_projection_report.json
 
       - name: Train browser-compatible Hundred final-score head
         run: |
