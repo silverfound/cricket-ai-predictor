@@ -197,6 +197,10 @@ jobs:
           assert hundred.get("component_type") == "checkpoint_state_to_future_checkpoint_projection"
           assert hundred.get("features", {}).get("numeric_indices", {}).get("target_checkpoint") is not None
           assert hundred.get("validation", {}).get("json_parity_max_abs_error", 1) <= 1e-8
+          hundred_final = bundle.get("hundred_final_score_projection", {})
+          assert hundred_final.get("component_type") == "hundred_final_score_projection"
+          assert hundred_final.get("validation", {}).get("json_parity_max_abs_error", 1) <= 1e-8
+          assert hundred_final.get("validation", {}).get("test_mae_total_score", 100) < 15.275
           profiles = bundle.get("inference_profiles", {})
           hundred_venues = [key for key in profiles.get("venue", {}) if key.startswith("THE_HUNDRED|")]
           hundred_scenarios = [key for key in profiles.get("venue_batting_bowling_scenarios", {})
@@ -205,6 +209,7 @@ jobs:
           assert hundred_scenarios, "The Hundred ground scenario profiles are missing"
           print("FROZEN_CLASSIFIER_AND_GROUND_PROJECTION_ARTIFACT_VERIFIED")
           print("HUNDRED_BROWSER_PROJECTION_VERIFIED")
+          print("HUNDRED_FINAL_SCORE_PROJECTION_VERIFIED", hundred_final["validation"]["test_mae_total_score"])
           print("HUNDRED_VENUE_PROFILES", len(hundred_venues))
           print("HUNDRED_GROUND_SCENARIO_PROFILES", len(hundred_scenarios))
           PY
