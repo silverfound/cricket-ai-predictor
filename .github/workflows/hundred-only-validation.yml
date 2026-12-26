@@ -18,6 +18,7 @@ on:
       - "tests/test_checkpoint_browser_runtime.js"
       - "scripts/catboost_json_runtime.js"
       - "scripts/update_checkpoint_ground_component.py"
+      - "scripts/export_checkpoint_browser_model.py"
       - "requirements.txt"
 
 permissions:
