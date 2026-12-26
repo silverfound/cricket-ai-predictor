@@ -65,7 +65,7 @@ def _sha256_json(value):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def train_female_t20i_projection(transitions, pooled_test_predictions):
+def train_female_t20i_projection(transitions, pooled_test_predictions, pooled_test_frame):
     """Train an isolated Women's T20I score head; never touches the winner classifier."""
     subset = transitions[
         transitions["format"].astype(str).eq("T20I") &
@@ -113,9 +113,8 @@ def train_female_t20i_projection(transitions, pooled_test_predictions):
             num[feature[4:]] = int(index)
     holdout = subset.loc[test].reset_index(drop=True)
     pooled_mask = (
-        transitions["date"].ge(pd.Timestamp("2025-01-01")) &
-        transitions["format"].astype(str).eq("T20I") &
-        transitions["gender"].astype(str).str.lower().eq("female")
+        pooled_test_frame["format"].astype(str).eq("T20I") &
+        pooled_test_frame["gender"].astype(str).str.lower().eq("female")
     ).to_numpy()
     pooled_predictions = np.maximum(0.0, np.asarray(pooled_test_predictions, dtype=float)[pooled_mask])
     if len(pooled_predictions) != len(y_test):
@@ -228,7 +227,7 @@ def train_projection_component(frame, output_path):
     )
     venue_ablation = _venue_ablation(x_test, feature_names, projection_model, y_test)
 
-    female_t20i_component = train_female_t20i_projection(transitions, np.maximum(0.0, projection_model.predict(x_test)))
+    female_t20i_component = train_female_t20i_projection(transitions, np.maximum(0.0, projection_model.predict(x_test)), transitions.loc[test].reset_index(drop=True))
     component = {
         "component_type": "checkpoint_state_to_future_checkpoint_projection",
         "female_t20i_projection": female_t20i_component,
