@@ -141,7 +141,7 @@ def train(input_path: Path, model_path: Path, component_path: Path, report_path:
                 if flat_index is None:
                     flat_index = meta.get("feature_index", float_index)
                 vector_index = int(flat_index) if use_flat else float_index
-                value = float(row[vector_index])
+                value = float(np.float32(row[vector_index]))
                 if np.isfinite(value) and value > float(split["border"]):
                     leaf_index |= 1 << bit
             score += float(tree["leaf_values"][leaf_index])
