@@ -85,7 +85,7 @@ def train(input_path: Path, model_path: Path, component_path: Path, report_path:
         iterations=600,
         depth=6,
         learning_rate=0.04,
-        loss_function="MAE",
+        loss_function="RMSE",
         eval_metric="MAE",
         l2_leaf_reg=6,
         random_seed=42,
