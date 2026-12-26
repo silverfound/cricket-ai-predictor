@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   train-candidate:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !inputs.full_retrain) }}
     name: Refresh isolated checkpoint model components
     runs-on: ubuntu-latest
     timeout-minutes: 90
