@@ -248,3 +248,28 @@ assert.equal(maleT20IForecast.predicted_remaining_runs, 10);
 const femaleLeagueForecast = runtime.predictInningsScore(femaleT20IHeadBundle, {...femaleT20IState, fmt:'T20_LEAGUE'});
 assert.equal(femaleLeagueForecast.predicted_remaining_runs, 10);
 console.log('Checkpoint browser feature and probability tests passed');
+
+// Regression: Women's T20I must use the same shared projection head, not a
+// second unvalidated female-only head that can silently drift from training.
+const sharedT20IProjectionBundle = {
+  model_type: 'checkpoint_scenario_browser_numeric_v1',
+  features: { count: 1, categorical_indices: {}, numeric_indices: {} },
+  inference_profiles: { batting:{}, bowling:{}, venue:{}, matchup:{}, competition:{}, format:{}, venue_batting_bowling_scenarios:{} },
+  innings_score_projection: {
+    features: { count: 1, categorical_indices: {}, numeric_indices: {} },
+    model: { features_info: { float_features: [{feature_index:0}] }, scale_and_bias: [1,[0]],
+      oblivious_trees: [{ splits: [], leaf_values: [142] }] }
+  },
+  female_t20i_innings_score_projection: {
+    features: { count: 1, categorical_indices: {}, numeric_indices: {} },
+    model: { features_info: { float_features: [{feature_index:0}] }, scale_and_bias: [1,[0]],
+      oblivious_trees: [{ splits: [], leaf_values: [17] }] }
+  }
+};
+const womensT20IForecast = runtime.predictInningsScore(sharedT20IProjectionBundle, {
+  fmt:'T20I', gender:'female', competition:'Womens T20I', venue:'Ground',
+  batting_team:'South Africa Women', bowling_team:'India Women',
+  innings:1, checkpoint:0, runs:0, wickets:0, target_checkpoint:20
+});
+assert.equal(womensT20IForecast.model_predicted_runs, 142,
+  'Women's T20I must route through the shared innings_score_projection head');
