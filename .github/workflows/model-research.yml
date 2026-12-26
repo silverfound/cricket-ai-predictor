@@ -246,7 +246,12 @@ jobs:
           assert projection.get('component_type') == 'checkpoint_state_to_future_checkpoint_projection'
           assert projection['validation']['chronological_split']['train_transitions'] >= 500
           assert projection['validation']['chronological_split']['test_transitions'] >= 500
-          print('FROZEN_CLASSIFIER_AND_SINGLE_SHARED_PROJECTION_MODEL_VERIFIED')
+          cohorts = projection['validation'].get('test_metrics_by_format_gender', {})
+          required = ('T20I|male', 'T20I|female', 'T20_LEAGUE|male', 'T20_LEAGUE|female')
+          missing = [key for key in required if key not in cohorts or cohorts[key]['test_transitions'] < 100]
+          assert not missing, f'Missing chronological holdout coverage for cohorts: {missing}'
+          print('FROZEN_CLASSIFIER_SHARED_PROJECTION_AND_ALL_T20_COHORTS_VERIFIED')
+
           PY
           node - <<'NODE'
           const assert = require('node:assert/strict');
