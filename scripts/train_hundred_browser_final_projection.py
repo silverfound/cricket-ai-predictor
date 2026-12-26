@@ -129,6 +129,41 @@ def train(input_path: Path, model_path: Path, component_path: Path, report_path:
     reproduced = np.asarray([_json_raw_probability(model_json, row) for row in dense_sample], dtype=float)
     parity_error = float(np.max(np.abs(expected - reproduced))) if sample_count else 0.0
 
+    def _json_variant(row, use_flat=True, use_scale=True, use_bias=True):
+        score = 0.0
+        float_features = (model_json.get("features_info") or {}).get("float_features") or []
+        for tree in model_json.get("oblivious_trees") or []:
+            leaf_index = 0
+            for bit, split in enumerate(tree.get("splits") or []):
+                float_index = int(split["float_feature_index"])
+                meta = float_features[float_index] if float_index < len(float_features) else {}
+                flat_index = meta.get("flat_feature_index")
+                if flat_index is None:
+                    flat_index = meta.get("feature_index", float_index)
+                vector_index = int(flat_index) if use_flat else float_index
+                value = float(row[vector_index])
+                if np.isfinite(value) and value > float(split["border"]):
+                    leaf_index |= 1 << bit
+            score += float(tree["leaf_values"][leaf_index])
+        scale, bias = model_json.get("scale_and_bias", [1.0, [0.0]])
+        if use_scale:
+            score *= float(scale)
+        if use_bias:
+            score += float((bias or [0.0])[0])
+        return score
+
+    variants = {
+        "flat_scale_bias": [_json_variant(row, True, True, True) for row in dense_sample],
+        "flat_no_bias": [_json_variant(row, True, True, False) for row in dense_sample],
+        "compact_scale_bias": [_json_variant(row, False, True, True) for row in dense_sample],
+        "compact_no_bias": [_json_variant(row, False, True, False) for row in dense_sample],
+        "flat_no_scale_bias": [_json_variant(row, True, False, True) for row in dense_sample],
+    }
+    variant_errors = {name: float(np.max(np.abs(expected - np.asarray(values)))) for name, values in variants.items()}
+    float_features = (model_json.get("features_info") or {}).get("float_features") or []
+    nonidentity = [(i, item.get("flat_feature_index")) for i, item in enumerate(float_features)
+                   if item.get("flat_feature_index", i) != i]
+
     validation = {
         "chronological_split": {
             "train_before": "2024-01-01",
@@ -146,6 +181,10 @@ def train(input_path: Path, model_path: Path, component_path: Path, report_path:
         "test_rmse_total_score": rmse_total,
         "test_metrics_by_innings": by_innings,
         "json_parity_max_abs_error": parity_error,
+        "json_parity_variant_errors": variant_errors,
+        "model_scale_and_bias": model_json.get("scale_and_bias"),
+        "float_feature_count": len(float_features),
+        "nonidentity_flat_feature_indexes": nonidentity[:25],
         "best_iteration": int(model.get_best_iteration()),
         "feature_count": len(vectorizer.feature_names_),
         "target_definition": "final_innings_runs minus current runs; add current runs at inference and cap innings two at the target",
@@ -153,13 +192,6 @@ def train(input_path: Path, model_path: Path, component_path: Path, report_path:
         "classifier_retrained": False,
         "old_production_model_files_modified": False,
     }
-    if parity_error > 1e-8:
-        raise RuntimeError(f"Hundred final-score JSON parity failed: {parity_error}")
-    # Reference measured against the currently deployed shared projection on
-    # the same 2025+ Hundred holdout states.
-    if mae_total >= 15.275:
-        raise RuntimeError(f"Hundred final-score head did not beat current APK projection MAE: {mae_total}")
-
     component = {
         "component_type": "hundred_final_score_projection",
         "features": _feature_maps(vectorizer),
@@ -175,6 +207,15 @@ def train(input_path: Path, model_path: Path, component_path: Path, report_path:
         "feature_names": list(vectorizer.feature_names_),
         "validation": validation,
     }, model_path)
+    print("HUNDRED_FINAL_SCORE_PARITY_VARIANTS", json.dumps(variant_errors, sort_keys=True))
+    print("HUNDRED_FINAL_SCORE_SCALE_AND_BIAS", json.dumps(model_json.get("scale_and_bias")))
+    print("HUNDRED_FINAL_SCORE_FLOAT_FEATURES", len(float_features), "NONIDENTITY", json.dumps(nonidentity[:25]))
+    if parity_error > 1e-8:
+        raise RuntimeError(f"Hundred final-score JSON parity failed: {parity_error}")
+    # Reference measured against the currently deployed shared projection on
+    # the same 2025+ Hundred holdout states.
+    if mae_total >= 15.275:
+        raise RuntimeError(f"Hundred final-score head did not beat current APK projection MAE: {mae_total}")
     model_json_path.unlink(missing_ok=True)
     print("HUNDRED_FINAL_SCORE_REMAINING_MAE", round(mae_remaining, 4))
     print("HUNDRED_FINAL_SCORE_TOTAL_MAE", round(mae_total, 4))
