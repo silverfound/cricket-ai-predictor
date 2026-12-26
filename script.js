@@ -1951,6 +1951,42 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
     document.getElementById('prediction-modal').style.display = 'flex';
     document.getElementById('modal-match-name').innerText = `${t1} vs ${t2} (${type})`;
     document.getElementById('modal-venue').innerText = `🏟️ ${venue}`;
+    // Keep a match-scoped reset control inside the prediction detail modal.
+    window.__activePredictionModalArgs = [t1, t2, venue, type, matchId, startTime, isLiveMatch, city, country, competitionTitle, venueTimezoneHint, venueMeta, matchContext, predictionData, match];
+    let matchRefreshButton = document.getElementById('match-prediction-refresh');
+    if (!matchRefreshButton) {
+        matchRefreshButton = document.createElement('button');
+        matchRefreshButton.id = 'match-prediction-refresh';
+        matchRefreshButton.type = 'button';
+        matchRefreshButton.style.cssText = 'width:100%;padding:9px;margin:-5px 0 14px;background:#075985;color:#fff;border:1px solid #0ea5e9;border-radius:7px;font-weight:bold;cursor:pointer;';
+        document.getElementById('modal-venue').insertAdjacentElement('afterend', matchRefreshButton);
+    }
+    matchRefreshButton.textContent = '↻ Refresh This Match Prediction';
+    matchRefreshButton.disabled = false;
+    matchRefreshButton.onclick = async () => {
+        const button = document.getElementById('match-prediction-refresh');
+        if (button.disabled) return;
+        button.disabled = true;
+        button.textContent = '↻ Resetting Match Prediction…';
+        try {
+            // Reset only this match's manual checkpoints; preserve every other match.
+            localStorage.removeItem(checkpointManualStorageKey(matchId));
+            const decision = document.getElementById('toss-decision');
+            if (decision) decision.value = '';
+            window.__checkpointManualContext = null;
+            window.ilmiTossBaseState = null;
+            window.prePred = null;
+            const freshArgs = [...(window.__activePredictionModalArgs || [])];
+            if (freshArgs.length !== 15) throw new Error('Match prediction context is unavailable');
+            freshArgs[13] = { ...(freshArgs[13] || {}), actual_toss: null };
+            window.__activePredictionModalArgs = freshArgs;
+            await openPredictModal(...freshArgs);
+        } catch (error) {
+            console.error('Match prediction reset failed', error);
+            button.disabled = false;
+            button.textContent = '↻ Refresh This Match Prediction';
+        }
+    };
     renderCheckpointScenarioPanel(match, t1, t2);
     document.getElementById('post-toss-area').style.display = 'none';
     document.getElementById('ilmi-area').style.display = 'none'; 
