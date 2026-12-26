@@ -1606,6 +1606,7 @@ async function fetchMatches() {
                 <button id="tab-upcoming" onclick="switchTab('upcoming')" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; font-weight: bold; cursor: pointer; background: #131b2e; color: white;">⏳ Upcoming</button>
                 <button id="tab-finished" onclick="switchTab('finished')" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; font-weight: bold; cursor: pointer; background: #131b2e; color: white;">✅ Finished</button>
             </div>
+            <button id="refresh-matches" onclick="refreshCricketMatches(true)" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #0ea5e9; font-weight: bold; cursor: pointer; background: #0b1423; color: #7dd3fc;">↻ Refresh</button>
 
         </div>
         <div id="matches-container"></div>`;
@@ -2243,7 +2244,29 @@ async function openPredictModal(t1, t2, venue, type, matchId, startTime, isLiveM
 
 }
 
-document.addEventListener("DOMContentLoaded", () => { fetchMatches(); });
+// Refresh fixtures when the app returns to the foreground, without discarding
+// phone-local manual checkpoint records. A short cooldown avoids duplicate requests.
+async function refreshCricketMatches(force = false) {
+    const now = Date.now();
+    if (window.__cricketMatchesRefreshPromise) return window.__cricketMatchesRefreshPromise;
+    if (!force && now - Number(window.__cricketMatchesLastRefreshAt || 0) < 30000) return;
+    window.__cricketMatchesLastRefreshAt = now;
+    const button = document.getElementById('refresh-matches');
+    if (button) { button.disabled = true; button.textContent = '↻ Refreshing…'; }
+    window.__cricketMatchesRefreshPromise = Promise.resolve()
+        .then(() => fetchMatches())
+        .finally(() => {
+            window.__cricketMatchesRefreshPromise = null;
+            const currentButton = document.getElementById('refresh-matches');
+            if (currentButton) { currentButton.disabled = false; currentButton.textContent = '↻ Refresh'; }
+        });
+    return window.__cricketMatchesRefreshPromise;
+}
+document.addEventListener("DOMContentLoaded", () => { refreshCricketMatches(true); });
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshCricketMatches(false);
+});
+window.addEventListener('focus', () => refreshCricketMatches(false));
 
 // Keep frontend fixture-scope detection aligned with scripts/checkpoint_scenario_runtime.py.
 const CHECKPOINT_INTERNATIONAL_TEAM_NAMES = new Set([
@@ -2561,6 +2584,10 @@ function renderManualCheckpointPanel(match, team1, team2, matchType, competition
         const saved = JSON.parse(localStorage.getItem(checkpointManualStorageKey(matchId)) || '{}');
         if (saved.last) {
             const last = saved.last;
+            // Restore toss context together with the saved checkpoint. Without it,
+            // the innings-break prediction exits early after an app restart.
+            if (tossWinnerEl && last.toss_winner) tossWinnerEl.value = String(last.toss_winner);
+            if (tossDecisionEl && ['bat', 'field'].includes(String(last.toss_decision || ''))) tossDecisionEl.value = String(last.toss_decision);
             inningsEl.value = String(last.innings || 1);
             document.getElementById('manual-cp-checkpoint').value = String(Number.isFinite(Number(last.checkpoint)) ? last.checkpoint : checkpoints[0]);
             document.getElementById('manual-cp-runs').value = String(last.runs ?? '');
