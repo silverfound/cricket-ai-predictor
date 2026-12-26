@@ -171,7 +171,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/checkpoint-runtime
-          gh run download 51812030258 --repo "$GITHUB_REPOSITORY" --name checkpoint-scenario-runtime --dir /tmp/checkpoint-runtime
+          gh release download checkpoint-model-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "checkpoint_scenario_candidate.joblib" \
+            --pattern "checkpoint_scenario_projection.joblib" \
+            --pattern "checkpoint_scenario_report.json" \
+            --pattern "checkpoint_scenario_browser.json.gz" \
+            --pattern "checkpoint_ground_component_report.json" \
+            --dir /tmp/checkpoint-runtime
+          gzip -dc /tmp/checkpoint-runtime/checkpoint_scenario_browser.json.gz > /tmp/checkpoint-runtime/checkpoint_scenario_browser.json
           for file in checkpoint_scenario_candidate.joblib checkpoint_scenario_projection.joblib checkpoint_scenario_report.json checkpoint_scenario_browser.json checkpoint_ground_component_report.json; do
             test -s "/tmp/checkpoint-runtime/$file"
           done
@@ -186,7 +193,12 @@ jobs:
           assert meta.get("classifier_retrained") is False
           assert meta.get("projection_component_trained") is True
           assert report.get("classifier_fingerprint_before") == report.get("classifier_fingerprint_after")
+          hundred = bundle.get("hundred_innings_score_projection", {})
+          assert hundred.get("component_type") == "checkpoint_state_to_future_checkpoint_projection"
+          assert hundred.get("features", {}).get("numeric_indices", {}).get("target_checkpoint") is not None
+          assert hundred.get("validation", {}).get("json_parity_max_abs_error", 1) <= 1e-8
           print("FROZEN_CLASSIFIER_AND_GROUND_PROJECTION_ARTIFACT_VERIFIED")
+          print("HUNDRED_BROWSER_PROJECTION_VERIFIED")
           PY
           echo "CHECKPOINT_MODEL_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_candidate.joblib" >> "$GITHUB_ENV"
           echo "CHECKPOINT_REPORT_PATH=/tmp/checkpoint-runtime/checkpoint_scenario_report.json" >> "$GITHUB_ENV"
