@@ -112,7 +112,7 @@ def train(input_path: Path, model_path: Path, component_path: Path, report_path:
             "mae_remaining_runs": float(mean_absolute_error(y_test[mask], predicted_remaining[mask])),
         }
 
-    model_json_path = model_path.with_suffix(".json")
+    model_json_path = model_path.with_name(model_path.stem + "_catboost.json")
     model.save_model(str(model_json_path), format="json")
     model_json = json.loads(model_json_path.read_text(encoding="utf-8"))
     sample_count = min(128, x_test.shape[0])
@@ -133,6 +133,8 @@ def train(input_path: Path, model_path: Path, component_path: Path, report_path:
         "test_mae_remaining_runs": mae_remaining,
         "test_rmse_remaining_runs": rmse_remaining,
         "test_mae_total_score": mae_total,
+        "baseline_current_apk_total_score_mae": 15.275,
+        "improvement_over_current_apk": float(15.275 - mae_total),
         "test_rmse_total_score": rmse_total,
         "test_metrics_by_innings": by_innings,
         "json_parity_max_abs_error": parity_error,
