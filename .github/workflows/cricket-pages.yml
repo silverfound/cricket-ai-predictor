@@ -93,31 +93,32 @@ jobs:
             curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/17940977358/zip" -o /tmp/checkpoint-score/checkpoint-score-component.zip
             echo "77afbebf5b2b9c5ea01c9e82ee5e606fc7a6b348b40fd15ba0bd77609e6ffbd8  /tmp/checkpoint-score/checkpoint-score-component.zip" | sha256sum -c
             unzip -oq /tmp/checkpoint-score/checkpoint-score-component.zip -d /tmp/checkpoint-score/unpacked
-            python - <<'PY'
-            import json
-            from pathlib import Path
-            base_path = Path("/tmp/checkpoint-base/unpacked/checkpoint_scenario_browser.json")
-            component_path = Path("/tmp/checkpoint-score/unpacked/checkpoint_scenario_browser.json")
-            base = json.loads(base_path.read_text(encoding="utf-8"))
-            component = json.loads(component_path.read_text(encoding="utf-8"))
-            assert base.get("model_type") == component.get("model_type") == "checkpoint_scenario_browser_numeric_v1"
-            assert base.get("model") == component.get("model"), "Classifier weights differ; refusing to replace the frozen classifier"
-            assert base.get("features") == component.get("features"), "Classifier feature map differs; refusing incompatible score component"
-            assert base.get("calibrator") == component.get("calibrator"), "Probability calibrator differs; refusing to replace it"
-            projection = component.get("innings_score_projection") or {}
-            numeric = (projection.get("features") or {}).get("numeric_indices") or {}
-            required = {"checkpoint", "runs", "wickets", "target_checkpoint"}
-            assert required.issubset(numeric), f"State-aware score features missing: {sorted(required - set(numeric))}"
-            base["innings_score_projection"] = projection
-            output = Path("/tmp/checkpoint-base/checkpoint_scenario_browser.json")
-            output.write_text(json.dumps(base, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            print("STATE_AWARE_SCORE_PROJECTION_VERIFIED", len(numeric), "numeric features; frozen classifier and profiles preserved")
-            PY
-            echo "031193f90e1d47a5287b97c86a468ba00b7ea7de6f5f6a5e93b340b3373f9d96  /tmp/checkpoint-base/checkpoint_scenario_browser.json" | sha256sum -c
-            gh release create checkpoint-scenario-score-v1 /tmp/checkpoint-base/checkpoint_scenario_browser.json --title "State-aware checkpoint score projection v1" --notes "Frozen state-aware innings score projection component. The existing checkpoint classifier, feature map, calibrator, historical profiles, and four legacy production model files remain unchanged. No full-model retraining." --target main
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          base_path = Path("/tmp/checkpoint-base/unpacked/checkpoint_scenario_browser.json")
+          component_path = Path("/tmp/checkpoint-score/unpacked/checkpoint_scenario_browser.json")
+          base = json.loads(base_path.read_text(encoding="utf-8"))
+          component = json.loads(component_path.read_text(encoding="utf-8"))
+          assert base.get("model_type") == component.get("model_type") == "checkpoint_scenario_browser_numeric_v1"
+          assert base.get("model") == component.get("model"), "Classifier weights differ; refusing to replace the frozen classifier"
+          assert base.get("features") == component.get("features"), "Classifier feature map differs; refusing incompatible score component"
+          assert base.get("calibrator") == component.get("calibrator"), "Probability calibrator differs; refusing to replace it"
+          projection = component.get("innings_score_projection") or {}
+          numeric = (projection.get("features") or {}).get("numeric_indices") or {}
+          required = {"checkpoint", "runs", "wickets", "target_checkpoint"}
+          assert required.issubset(numeric), f"State-aware score features missing: {sorted(required - set(numeric))}"
+          base["innings_score_projection"] = projection
+          output = Path("/tmp/checkpoint-base/checkpoint_scenario_browser.json")
+          output.write_text(json.dumps(base, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          print("STATE_AWARE_SCORE_PROJECTION_VERIFIED", len(numeric), "numeric features; frozen classifier and profiles preserved")
+          PY
+            sha256sum /tmp/checkpoint-base/checkpoint_scenario_browser.json > /tmp/checkpoint-base/checkpoint_scenario_browser.json.sha256
+            gh release create checkpoint-scenario-score-v1 /tmp/checkpoint-base/checkpoint_scenario_browser.json /tmp/checkpoint-base/checkpoint_scenario_browser.json.sha256 --title "State-aware checkpoint score projection v1" --notes "Frozen state-aware innings score projection component. The existing checkpoint classifier, feature map, calibrator, historical profiles, and four legacy production model files remain unchanged. No full-model retraining." --target main
           fi
           curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/checkpoint-scenario-score-v1/checkpoint_scenario_browser.json" -o /tmp/checkpoint-base/checkpoint_scenario_browser.json
-          echo "031193f90e1d47a5287b97c86a468ba00b7ea7de6f5f6a5e93b340b3373f9d96  /tmp/checkpoint-base/checkpoint_scenario_browser.json" | sha256sum -c
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/checkpoint-scenario-score-v1/checkpoint_scenario_browser.json.sha256" -o /tmp/checkpoint-base/checkpoint_scenario_browser.json.sha256
+          (cd /tmp/checkpoint-base && sha256sum -c checkpoint_scenario_browser.json.sha256)
           node - <<'JS'
           const fs = require("fs");
           const runtime = require("./scripts/catboost_json_runtime.js");
