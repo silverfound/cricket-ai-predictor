@@ -80,6 +80,22 @@ jobs:
           test "$(git hash-object latest_elo_ratings.joblib)" = "ba9b707b9bb4915e812fd3b310616059154b0bf5"
           test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
+      - name: Restore frozen checkpoint forecast browser model (no retraining)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/checkpoint-base
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/checkpoint-scenario-base-v1/checkpoint-scenario-base-v1.zip" -o /tmp/checkpoint-base/checkpoint-scenario-base-v1.zip
+          echo "261403da5d739c05ac026d79ce96ce2359861259ed2f04deba5392990b095c1c  /tmp/checkpoint-base/checkpoint-scenario-base-v1.zip" | sha256sum -c
+          unzip -oq /tmp/checkpoint-base/checkpoint-scenario-base-v1.zip -d /tmp/checkpoint-base/unpacked
+          test -s /tmp/checkpoint-base/unpacked/checkpoint_scenario_browser.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("/tmp/checkpoint-base/unpacked/checkpoint_scenario_browser.json")
+          model = json.loads(p.read_text(encoding="utf-8"))
+          assert model.get("model_type") == "checkpoint_scenario_browser_numeric_v1"
+          print("FROZEN_CHECKPOINT_FORECAST_MODEL_VERIFIED", model.get("model_type"))
+          PY
       - uses: actions/configure-pages@v5
       - name: Prepare site
         run: |
@@ -91,7 +107,9 @@ jobs:
           cp data/grounds.json _site/data/grounds.json
           cp data/match_context.json _site/data/match_context.json
           cp data/team_aliases.json _site/data/team_aliases.json
+          cp /tmp/checkpoint-base/unpacked/checkpoint_scenario_browser.json _site/data/checkpoint_scenario_browser.json
           test -s _site/data/team_aliases.json
+          test -s _site/data/checkpoint_scenario_browser.json
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
