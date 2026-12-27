@@ -63,11 +63,35 @@ jobs:
           key: match-context-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             match-context-
+      - name: Restore separate checkpoint scenario model (no retraining)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/checkpoint-scenario-runtime
+          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/17940977358/zip" -o /tmp/checkpoint-scenario-runtime/model.zip
+          echo "77afbebf5b2b9c5ea01c9e82ee5e606fc7a6b348b40fd15ba0bd77609e6ffbd8  /tmp/checkpoint-scenario-runtime/model.zip" | sha256sum -c
+          unzip -oq /tmp/checkpoint-scenario-runtime/model.zip -d /tmp/checkpoint-scenario-runtime
+          test -s /tmp/checkpoint-scenario-runtime/checkpoint_scenario_candidate.joblib
+          test -s /tmp/checkpoint-scenario-runtime/checkpoint_scenario_report.json
+          python - <<'PY'
+          import json, joblib
+          from pathlib import Path
+          root = Path("/tmp/checkpoint-scenario-runtime")
+          model = joblib.load(root / "checkpoint_scenario_candidate.joblib")
+          report = json.loads((root / "checkpoint_scenario_report.json").read_text())
+          assert model.get("model_type") == "checkpoint_scenario_research_only"
+          assert all(k in model for k in ("classifier", "win_probability_calibrator", "inference_profiles"))
+          assert report.get("scope")
+          print("CHECKPOINT_SCENARIO_MODEL_RESTORED", "production_ready=", report.get("production_ready"))
+          PY
       - name: Fetch all allowed provider pages and compute prediction snapshots
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           CRICKETDATA_API_KEY: ${{ secrets.CRICKETDATA_API_KEY }}
           SECONDARY_API_KEY: ${{ secrets.SECONDARY_API_KEY }}
+          CHECKPOINT_MODEL_PATH: /tmp/checkpoint-scenario-runtime/checkpoint_scenario_candidate.joblib
+          CHECKPOINT_REPORT_PATH: /tmp/checkpoint-scenario-runtime/checkpoint_scenario_report.json
         run: python scripts/update_matches.py
       - name: Build optional match context (weather and explicit provider fields)
         run: python scripts/enrich_match_context.py
