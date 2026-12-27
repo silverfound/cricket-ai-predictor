@@ -1531,7 +1531,7 @@ const popupHTML = `
         <div id="prediction-model-note" style="font-size:11px; line-height:1.45; color:#94a3b8; margin:0 0 14px 0;">
             Model estimate uses team identity, format, venue, Elo ratings, recent team form, head-to-head and toss inputs. It does not use confirmed playing XI, player availability, pitch or weather. Probabilities are estimates and are not calibrated guarantees.
         </div>
-        <div id="checkpoint-scenario-area" style="display:none; margin:0 0 15px 0; padding:11px; border-radius:8px; border:1px solid #7c3aed; background:#171329; color:#e2e8f0; font-size:12px;">
+        <div id="checkpoint-scenario-area" style="display:block; margin:0 0 15px 0; padding:11px; border-radius:8px; border:1px solid #7c3aed; background:#171329; color:#e2e8f0; font-size:12px;">
             <b style="color:#c4b5fd;">🧠 New AI Scenario Model</b>
             <p style="margin:6px 0 0;color:#94a3b8;">Separate model — waiting for match context.</p>
         </div>
