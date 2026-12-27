@@ -4,7 +4,7 @@ on:
     - cron: "*/15 * * * *"
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   actions: read
   pages: write
   id-token: write
@@ -80,22 +80,59 @@ jobs:
           test "$(git hash-object latest_elo_ratings.joblib)" = "ba9b707b9bb4915e812fd3b310616059154b0bf5"
           test "$(git hash-object category_mappings.joblib)" = "682ae8a0568d4c2a88282ca78f5785ca0f761b7e"
           test "$(git hash-object toss_stats.joblib)" = "e9952cb3c51a2c7b0843bd67bbacceac112a6fbc"
-      - name: Restore frozen checkpoint forecast browser model (no retraining)
+      - name: Restore frozen checkpoint model and state-aware score projection (no full-model retraining)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p /tmp/checkpoint-base
+          mkdir -p /tmp/checkpoint-base/unpacked /tmp/checkpoint-score/unpacked
           curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/checkpoint-scenario-base-v1/checkpoint-scenario-base-v1.zip" -o /tmp/checkpoint-base/checkpoint-scenario-base-v1.zip
           echo "261403da5d739c05ac026d79ce96ce2359861259ed2f04deba5392990b095c1c  /tmp/checkpoint-base/checkpoint-scenario-base-v1.zip" | sha256sum -c
           unzip -oq /tmp/checkpoint-base/checkpoint-scenario-base-v1.zip -d /tmp/checkpoint-base/unpacked
-          test -s /tmp/checkpoint-base/unpacked/checkpoint_scenario_browser.json
+          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/17940977358/zip" -o /tmp/checkpoint-score/checkpoint-score-component.zip
+          echo "77afbebf5b2b9c5ea01c9e82ee5e606fc7a6b348b40fd15ba0bd77609e6ffbd8  /tmp/checkpoint-score/checkpoint-score-component.zip" | sha256sum -c
+          unzip -oq /tmp/checkpoint-score/checkpoint-score-component.zip -d /tmp/checkpoint-score/unpacked
           python - <<'PY'
           import json
           from pathlib import Path
-          p = Path("/tmp/checkpoint-base/unpacked/checkpoint_scenario_browser.json")
-          model = json.loads(p.read_text(encoding="utf-8"))
-          assert model.get("model_type") == "checkpoint_scenario_browser_numeric_v1"
-          print("FROZEN_CHECKPOINT_FORECAST_MODEL_VERIFIED", model.get("model_type"))
+          base_path = Path("/tmp/checkpoint-base/unpacked/checkpoint_scenario_browser.json")
+          component_path = Path("/tmp/checkpoint-score/unpacked/checkpoint_scenario_browser.json")
+          base = json.loads(base_path.read_text(encoding="utf-8"))
+          component = json.loads(component_path.read_text(encoding="utf-8"))
+          assert base.get("model_type") == component.get("model_type") == "checkpoint_scenario_browser_numeric_v1"
+          assert base.get("model") == component.get("model"), "Classifier weights differ; refusing to replace the frozen classifier"
+          assert base.get("features") == component.get("features"), "Classifier feature map differs; refusing incompatible score component"
+          assert base.get("calibrator") == component.get("calibrator"), "Probability calibrator differs; refusing to replace it"
+          projection = component.get("innings_score_projection") or {}
+          numeric = (projection.get("features") or {}).get("numeric_indices") or {}
+          required = {"checkpoint", "runs", "wickets", "target_checkpoint"}
+          assert required.issubset(numeric), f"State-aware score features missing: {sorted(required - set(numeric))}"
+          base["innings_score_projection"] = projection
+          output = Path("/tmp/checkpoint-base/checkpoint_scenario_browser.json")
+          output.write_text(json.dumps(base, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          print("STATE_AWARE_SCORE_PROJECTION_VERIFIED", len(numeric), "numeric features; frozen classifier and profiles preserved")
           PY
+          echo "031193f90e1d47a5287b97c86a468ba00b7ea7de6f5f6a5e93b340b3373f9d96  /tmp/checkpoint-base/checkpoint_scenario_browser.json" | sha256sum -c
+          if ! gh release view checkpoint-scenario-score-v1 >/dev/null 2>&1; then
+            gh release create checkpoint-scenario-score-v1 /tmp/checkpoint-base/checkpoint_scenario_browser.json --title "State-aware checkpoint score projection v1" --notes "Frozen state-aware innings score projection component. The existing checkpoint classifier, feature map, calibrator, historical profiles, and four legacy production model files remain unchanged. No full-model retraining." --target main
+          fi
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/checkpoint-scenario-score-v1/checkpoint_scenario_browser.json" -o /tmp/checkpoint-base/checkpoint_scenario_browser.json
+          echo "031193f90e1d47a5287b97c86a468ba00b7ea7de6f5f6a5e93b340b3373f9d96  /tmp/checkpoint-base/checkpoint_scenario_browser.json" | sha256sum -c
+          node - <<'JS'
+          const fs = require("fs");
+          const runtime = require("./scripts/catboost_json_runtime.js");
+          const bundle = JSON.parse(fs.readFileSync("/tmp/checkpoint-base/checkpoint_scenario_browser.json", "utf8"));
+          const cases = [
+            {fmt:"T20_LEAGUE",gender:"male",competition:"Big Bash League",venue:"Melbourne Cricket Ground",season:"2026",toss_decision:"bat",toss_winner:"Melbourne Renegades",batting_team:"Melbourne Renegades",bowling_team:"Hobart Hurricanes",innings:1,checkpoint:0,target_checkpoint:6,runs:0,wickets:0,target:0},
+            {fmt:"T20I",gender:"male",competition:"International T20",venue:"Dubai International Cricket Stadium",season:"2026",toss_decision:"bat",toss_winner:"India",batting_team:"India",bowling_team:"Pakistan",innings:1,checkpoint:6,target_checkpoint:10,runs:48,wickets:1,target:0},
+            {fmt:"ODI",gender:"male",competition:"International ODI",venue:"Lord's",season:"2026",toss_decision:"bat",toss_winner:"England",batting_team:"England",bowling_team:"Australia",innings:1,checkpoint:10,target_checkpoint:20,runs:68,wickets:2,target:0}
+          ];
+          for (const state of cases) {
+            const result = runtime.predictInningsScore(bundle, state);
+            if (!Number.isFinite(result.predicted_runs) || result.predicted_runs < state.runs) throw new Error("Invalid score forecast for " + state.fmt);
+            console.log("SCORE_FORECAST_OK", state.fmt, result.predicted_runs);
+          }
+          JS
       - uses: actions/configure-pages@v5
       - name: Prepare site
         run: |
@@ -107,7 +144,7 @@ jobs:
           cp data/grounds.json _site/data/grounds.json
           cp data/match_context.json _site/data/match_context.json
           cp data/team_aliases.json _site/data/team_aliases.json
-          cp /tmp/checkpoint-base/unpacked/checkpoint_scenario_browser.json _site/data/checkpoint_scenario_browser.json
+          cp /tmp/checkpoint-base/checkpoint_scenario_browser.json _site/data/checkpoint_scenario_browser.json
           test -s _site/data/team_aliases.json
           test -s _site/data/checkpoint_scenario_browser.json
           touch _site/.nojekyll
